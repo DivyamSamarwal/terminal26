@@ -13,10 +13,15 @@ function generateChecksum(str) {
 	return "chk_" + Math.abs(hash).toString(16);
 }
 
+var _saveDebounceTimer = null;
+
 function saveGame() {
 	try {
+		var stateCopy = Object.assign({}, state, {
+			activeStock: state.activeStock ? { ticker: state.activeStock.ticker } : null
+		});
 		var saveData = {
-			state: state,
+			state: stateCopy,
 			marketStocks: marketStocks.map(function(s) {
 				return {
 					ticker: s.ticker,
@@ -42,6 +47,14 @@ function saveGame() {
 	} catch (e) {
 		console.error("Save failed:", e);
 	}
+}
+
+function saveGameDebounced(delayMs) {
+	if (_saveDebounceTimer) clearTimeout(_saveDebounceTimer);
+	_saveDebounceTimer = setTimeout(function() {
+		_saveDebounceTimer = null;
+		saveGame();
+	}, delayMs || 2000);
 }
 
 function loadGame() {
@@ -144,6 +157,8 @@ function loadGame() {
 		if (activeTicker && stockMap[activeTicker]) {
 			state.activeStock = stockMap[activeTicker];
 			selectStock(state.activeStock);
+		} else {
+			state.activeStock = marketStocks[0] || null;
 		}
 		return true;
 	} catch (e) {
@@ -160,4 +175,4 @@ function wipeGameData() {
 }
 
 
-export { generateChecksum, saveGame, loadGame, wipeGameData };
+export { generateChecksum, saveGame, saveGameDebounced, loadGame, wipeGameData };

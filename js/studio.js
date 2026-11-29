@@ -708,9 +708,11 @@ function renderBacktestResults(trades, equity, capital, prices, slPct, tpPct) {
     var wins        = trades.filter(function(t) { return t.pnl > 0; }).length;
     var losses      = trades.filter(function(t) { return t.pnl <= 0; }).length;
     var winRate     = trades.length > 0 ? (wins / trades.length * 100) : 0;
-    var avgWin      = wins > 0 ? trades.filter(function(t){ return t.pnl > 0; }).reduce(function(s,t){ return s+t.pnl; },0) / wins : 0;
-    var avgLoss     = losses > 0 ? Math.abs(trades.filter(function(t){ return t.pnl <= 0; }).reduce(function(s,t){ return s+t.pnl; },0) / losses) : 0;
-    var profitFactor = avgLoss > 0 ? avgWin / avgLoss : avgWin > 0 ? 999 : 0;
+    var grossProfit = trades.filter(function(t){ return t.pnl > 0; }).reduce(function(s,t){ return s+t.pnl; },0);
+    var grossLoss   = Math.abs(trades.filter(function(t){ return t.pnl <= 0; }).reduce(function(s,t){ return s+t.pnl; },0));
+    var avgWin      = wins > 0 ? grossProfit / wins : 0;
+    var avgLoss     = losses > 0 ? grossLoss / losses : 0;
+    var profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 999 : 0;
 
     // Max drawdown
     var peak = capital, maxDD = 0;
@@ -724,7 +726,7 @@ function renderBacktestResults(trades, equity, capital, prices, slPct, tpPct) {
     var isProfit = totalPnl >= 0;
     var summaryEl = document.getElementById("bt-summary");
     summaryEl.innerHTML = [
-        btCard("Total P&L", (isProfit ? "+" : "") + "₹" + Math.abs(totalPnl).toFixed(0), isProfit ? "var(--green)" : "var(--red)"),
+        btCard("Total P&L", (isProfit ? "+₹" : "-₹") + Math.abs(totalPnl).toFixed(0), isProfit ? "var(--green)" : "var(--red)"),
         btCard("Return", (totalReturn >= 0 ? "+" : "") + totalReturn.toFixed(2) + "%", isProfit ? "var(--green)" : "var(--red)"),
         btCard("Total Trades", trades.length, "var(--text)"),
         btCard("Win Rate", winRate.toFixed(1) + "%", winRate >= 50 ? "var(--green)" : "var(--red)"),
@@ -749,7 +751,7 @@ function renderBacktestResults(trades, equity, capital, prices, slPct, tpPct) {
                 "<td style='padding:6px 10px; text-align:right; font-family:var(--mono);'>" + t.entry.toFixed(2) + "</td>" +
                 "<td style='padding:6px 10px; text-align:right; font-family:var(--mono);'>" + t.exit.toFixed(2) + "</td>" +
                 "<td style='padding:6px 10px; text-align:right;'><span style='font-size:11px; padding:2px 7px; border-radius:4px; background:var(--glass-bg);'>" + t.reason + "</span></td>" +
-                "<td style='padding:6px 10px; text-align:right; font-family:var(--mono); " + cls + ";'>" + (t.pnl >= 0 ? "+" : "") + "₹" + Math.abs(t.pnl).toFixed(0) + "</td>" +
+                "<td style='padding:6px 10px; text-align:right; font-family:var(--mono); " + cls + ";'>" + (t.pnl >= 0 ? "+₹" : "-₹") + Math.abs(t.pnl).toFixed(0) + "</td>" +
                 "<td style='padding:6px 10px; text-align:right; font-family:var(--mono); " + cls + ";'>" + (t.pnlPct >= 0 ? "+" : "") + t.pnlPct.toFixed(2) + "%</td>" +
                 "</tr>";
         }).join("");

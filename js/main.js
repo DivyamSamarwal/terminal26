@@ -7,6 +7,7 @@ import './studio.js';
 import './customization.js';
 import { initUIEvents } from './ui_events.js';
 import { initMultiplayer } from './multiplayer.js';
+import { stockMap } from './app.js';
 
 const components = [
     { id: 'mount-terminal', path: 'components/view-terminal.html' },
@@ -76,6 +77,7 @@ window.executeChainTrade = executeChainTrade;
 window.previewOption = previewOption;
 window.clearOptionPreview = clearOptionPreview;
 window.selectStock = selectStock;
+window.stockMap = stockMap;
 window.setLimitPrice = setLimitPrice;
 window.closeEquityPosition = closeEquityPosition;
 window.closeOptionPosition = closeOptionPosition;

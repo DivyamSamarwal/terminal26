@@ -1,4 +1,4 @@
-import { toast, marketStocks, state, processEquityTrade, stockMap } from './app.js';
+import { toast, marketStocks, state, processEquityTrade, stockMap, calcPremium, processOptionTrade, LOT_SIZES, calcPortfolioValue, fmtCur } from './app.js';
 
 export let isMultiplayerHost = false;
 export let isMultiplayerClient = false;
@@ -8,6 +8,7 @@ export let hostConnection = null;
 // always hold a live reference to the same array object.
 export let clientConnections = [];
 export let roomCode = "";
+export let sessionRules = null;
 
 // Bug 5 fix: use an array so multiple news events in the same tick are all broadcast
 let _pendingNews = [];
@@ -29,30 +30,65 @@ let _connectionRoute = "--";
 const PEER_HEARTBEAT_TIMEOUT_MS = 30000;
 const _lastPeerResponseAt = new WeakMap();
 
-// Multi-STUN + Free Public TURN (Metered OpenRelay) for NAT traversal across different networks/ISPs
-const PEER_CONFIG = {
-    config: {
-        iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-            { urls: 'stun:stun2.l.google.com:19302' },
-            { urls: 'stun:stun3.l.google.com:19302' },
-            { urls: 'stun:stun4.l.google.com:19302' },
-            { urls: 'stun:stun.cloudflare.com:3478' },
-            { urls: 'stun:global.stun.twilio.com:3478' },
-            {
-                urls: [
-                    'turn:openrelay.metered.ca:80',
-                    'turn:openrelay.metered.ca:443',
-                    'turn:openrelay.metered.ca:443?transport=tcp'
-                ],
-                username: 'openrelayproject',
-                credential: 'openrelayproject'
+// Auto-reconnect & Tournament state
+let _manualDisconnect = false;
+let _lastRoomCode = "";
+let _reconnectAttempts = 0;
+let _reconnectTimer = null;
+const MAX_RECONNECT_ATTEMPTS = 5;
+let _tournamentEnded = false;
+let _rulesAppliedForRoom = "";
+
+// Multi-STUN + Free Public TURN (Metered OpenRelay) + optional custom TURN
+function getPeerConfig() {
+    const iceServers = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        { urls: 'stun:stun4.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:global.stun.twilio.com:3478' },
+        {
+            urls: [
+                'turn:openrelay.metered.ca:80',
+                'turn:openrelay.metered.ca:443',
+                'turn:openrelay.metered.ca:443?transport=tcp'
+            ],
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+        }
+    ];
+    try {
+        const savedTurn = localStorage.getItem('mp_custom_turn');
+        if (savedTurn) {
+            const parsed = JSON.parse(savedTurn);
+            if (parsed && parsed.url) {
+                const entry = { urls: parsed.url };
+                if (parsed.username) entry.username = parsed.username;
+                if (parsed.credential) entry.credential = parsed.credential;
+                iceServers.unshift(entry);
             }
-        ],
-        iceCandidatePoolSize: 10
-    }
-};
+        }
+    } catch (_) {}
+    return {
+        config: {
+            iceServers,
+            iceCandidatePoolSize: 10
+        }
+    };
+}
+
+function getTraderName() {
+    const inp = document.getElementById("mp-trader-name");
+    const val = inp ? inp.value.trim() : "";
+    if (val) return val;
+    try {
+        const saved = localStorage.getItem("mp_trader_name");
+        if (saved) return saved;
+    } catch (_) {}
+    return isMultiplayerHost ? "Host" : "Trader";
+}
 
 // Called by app.js whenever a news item fires, so we can piggyback it on the next tick
 export function queueNewsForBroadcast(newsItem) {
@@ -137,9 +173,55 @@ export function initMultiplayer() {
     const joinInput = document.getElementById("mp-join-code");
     const copyBtn = document.getElementById("btn-mp-copy-code");
     const codeBox = document.getElementById("mp-room-code-box");
+    const chatSendBtn = document.getElementById("btn-mp-chat-send");
+    const chatInput = document.getElementById("mp-chat-input");
+    const saveTurnBtn = document.getElementById("btn-mp-save-turn");
+    const traderNameInput = document.getElementById("mp-trader-name");
+
+    if (traderNameInput) {
+        try {
+            const savedName = localStorage.getItem("mp_trader_name");
+            if (savedName) traderNameInput.value = savedName;
+        } catch (_) {}
+        traderNameInput.addEventListener("input", () => {
+            try { localStorage.setItem("mp_trader_name", traderNameInput.value.trim()); } catch (_) {}
+        });
+    }
+
+    // Restore custom TURN config into inputs if saved
+    try {
+        const savedTurn = localStorage.getItem("mp_custom_turn");
+        if (savedTurn) {
+            const parsed = JSON.parse(savedTurn);
+            const u = document.getElementById("mp-turn-url");
+            const un = document.getElementById("mp-turn-user");
+            const pw = document.getElementById("mp-turn-pass");
+            if (u && parsed.url) u.value = parsed.url;
+            if (un && parsed.username) un.value = parsed.username;
+            if (pw && parsed.credential) pw.value = parsed.credential;
+        }
+    } catch (_) {}
+
+    if (saveTurnBtn) {
+        saveTurnBtn.addEventListener("click", () => {
+            const url = (document.getElementById("mp-turn-url")?.value || "").trim();
+            const username = (document.getElementById("mp-turn-user")?.value || "").trim();
+            const credential = (document.getElementById("mp-turn-pass")?.value || "").trim();
+            try {
+                if (!url) {
+                    localStorage.removeItem("mp_custom_turn");
+                    notify("TURN Cleared", "Reverted to default STUN/TURN servers.", "info");
+                } else {
+                    localStorage.setItem("mp_custom_turn", JSON.stringify({ url, username, credential }));
+                    notify("TURN Saved", "Custom TURN relay saved for future connections.", "success");
+                }
+            } catch (_) {}
+        });
+    }
+
     if (hostBtn) hostBtn.addEventListener("click", hostGame);
     if (joinBtn) joinBtn.addEventListener("click", joinGame);
-    if (discBtn) discBtn.addEventListener("click", disconnect);
+    if (discBtn) discBtn.addEventListener("click", () => disconnect(false));
     if (copyBtn) copyBtn.addEventListener("click", copyCodeToClipboard);
     if (codeBox) {
         codeBox.addEventListener("click", function(e) {
@@ -155,6 +237,85 @@ export function initMultiplayer() {
             }
         });
     }
+    if (chatSendBtn) chatSendBtn.addEventListener("click", sendChatMessage);
+    if (chatInput) {
+        chatInput.addEventListener("keydown", function(e) {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                sendChatMessage();
+            }
+        });
+    }
+}
+
+function appendChatMessage(sender, text, isSelf) {
+    const container = document.getElementById("mp-chat-messages");
+    if (!container) return;
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex; gap:6px; align-items:baseline; line-height:1.4;";
+    const timeEl = document.createElement("span");
+    timeEl.className = "mono";
+    timeEl.style.cssText = "color:var(--text-dim); font-size:10px; flex-shrink:0;";
+    const now = new Date();
+    timeEl.textContent = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+
+    const nameEl = document.createElement("span");
+    nameEl.style.cssText = "font-weight:700; flex-shrink:0; color:" + (isSelf ? "var(--accent)" : "var(--green)") + ";";
+    nameEl.textContent = sender + ":";
+
+    const textEl = document.createElement("span");
+    textEl.style.cssText = "color:var(--text); word-break:break-word;";
+    textEl.textContent = text;
+
+    row.appendChild(timeEl);
+    row.appendChild(nameEl);
+    row.appendChild(textEl);
+    container.appendChild(row);
+    while (container.children.length > 100) {
+        container.removeChild(container.firstChild);
+    }
+    container.scrollTop = container.scrollHeight;
+}
+
+export function sendChatMessage() {
+    const input = document.getElementById("mp-chat-input");
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    if (!isMultiplayerHost && !isMultiplayerClient) {
+        notify("Not Connected", "Join or host a session to chat.", "info");
+        return;
+    }
+    const sender = getTraderName();
+    const msg = { type: 'CHAT_MSG', sender, text, ts: Date.now() };
+    const payload = JSON.stringify(msg);
+
+    appendChatMessage(sender, text, true);
+    input.value = "";
+
+    if (isMultiplayerHost) {
+        clientConnections.forEach(c => {
+            if (c.open) {
+                try { c.send(payload); } catch (_) {}
+            }
+        });
+    } else if (isMultiplayerClient && hostConnection && hostConnection.open) {
+        hostConnection.send(payload);
+    }
+}
+
+function updateRulesBanner(rules) {
+    const el = document.getElementById("mp-active-rules-text");
+    if (!el) return;
+    if (!rules) {
+        el.textContent = "Standard";
+        return;
+    }
+    const parts = [];
+    parts.push(rules.enforceCapital ? ("Capital: " + fmtCur(rules.startingCapital)) : "Local Capital");
+    parts.push(rules.tournamentDays > 0 ? ("Tournament: " + rules.tournamentDays + " Days (ends Day " + (rules.startDay + rules.tournamentDays) + ")") : "Open Session");
+    parts.push(rules.allowBots ? "Bots: Allowed" : "Bots: Manual Only");
+    el.textContent = parts.join(" · ");
 }
 
 function updateUIConnected(role, code) {
@@ -365,16 +526,45 @@ export function hostGame() {
     }
     // Bug 6 fix: block if already in any multiplayer session
     if (peer || isMultiplayerHost || isMultiplayerClient) return;
+    _manualDisconnect = false;
+    _tournamentEnded = false;
+
+    const capVal = parseFloat(document.getElementById("mp-rule-capital")?.value) || 100000;
+    const enforceCapital = !!document.getElementById("mp-rule-enforce-capital")?.checked;
+    const tournamentDays = Math.max(0, parseInt(document.getElementById("mp-rule-days")?.value || "0", 10) || 0);
+    const allowBots = document.getElementById("mp-rule-allow-bots") ? !!document.getElementById("mp-rule-allow-bots").checked : true;
+    sessionRules = {
+        enforceCapital,
+        startingCapital: capVal,
+        tournamentDays,
+        startDay: state.day,
+        allowBots
+    };
+    if (enforceCapital) {
+        state.margin = capVal;
+        state.positions = {};
+        state.optionsPositions = {};
+        state.pendingOrders = [];
+        state.tradeHistory = [];
+        state.totalBrokerage = 0;
+        state.totalTaxesPaid = 0;
+        if (window.renderAllFromClient) window.renderAllFromClient();
+    }
+    if (!allowBots && window.BotManager && window.BotManager.activeBots) {
+        Object.keys(window.BotManager.activeBots).forEach(t => window.BotManager.stop(t));
+    }
+
     setButtonLoading("btn-mp-host", "btn-mp-host-label", true, "Initializing Host...", "Initialize Host Server", "fa-solid fa-tower-broadcast");
     roomCode = generateRoomCode();
     
-    peer = new Peer(roomCode, PEER_CONFIG);
+    peer = new Peer(roomCode, getPeerConfig());
     
     peer.on('open', (id) => {
         isMultiplayerHost = true;
         isMultiplayerClient = false;
         notify("Hosting Started", "Room code: " + id + "\nShare this with others!", "success");
         updateUIConnected("Host", id);
+        updateRulesBanner(sessionRules);
         startHealthTimer();
         startHostLatencyProbe();
     });
@@ -388,6 +578,7 @@ export function hostGame() {
                 type: 'SYNC_STATE',
                 day: state.day,
                 time: state.time,
+                rules: sessionRules,
                 exchangeRates: window._EXCHANGE_RATES || {},
                 stocks: marketStocks.map(s => ({
                     ticker: s.ticker,
@@ -457,21 +648,58 @@ export function hostGame() {
     });
 }
 
-export function joinGame() {
+function scheduleReconnect(code) {
+    if (_manualDisconnect || !code) return;
+    if (_reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        notify("Reconnect Failed", "Could not reach host after " + MAX_RECONNECT_ATTEMPTS + " attempts. Returning to local mode.", "error");
+        disconnect(true);
+        return;
+    }
+    _reconnectAttempts++;
+    const delayMs = Math.min(15000, 2000 * Math.pow(2, _reconnectAttempts - 1));
+    notify("Connection Lost", "Reconnecting to " + code + " (" + _reconnectAttempts + "/" + MAX_RECONNECT_ATTEMPTS + ") in " + (delayMs / 1000) + "s...", "info");
+    setConnectionHealth("Connection: Reconnecting (" + _reconnectAttempts + "/" + MAX_RECONNECT_ATTEMPTS + ")...");
+
+    if (_reconnectTimer) clearTimeout(_reconnectTimer);
+    _reconnectTimer = setTimeout(() => {
+        _reconnectTimer = null;
+        if (_manualDisconnect) return;
+        // Tear down old dead peer before retrying
+        if (hostConnection) {
+            try { hostConnection.close(); } catch (_) {}
+            hostConnection = null;
+        }
+        if (peer) {
+            try { peer.destroy(); } catch (_) {}
+            peer = null;
+        }
+        isMultiplayerClient = false;
+        joinGame(code, true);
+    }, delayMs);
+}
+
+export function joinGame(overrideCode = null, isReconnect = false) {
     if (typeof Peer === "undefined") {
         notify("PeerJS Offline", "WebRTC library not loaded. Check internet connection.", "error");
         return;
     }
     // Bug 6 fix: block if already in any multiplayer session
     if (peer || isMultiplayerHost || isMultiplayerClient) return;
-    let code = document.getElementById("mp-join-code").value.trim().toUpperCase();
+    let code = (typeof overrideCode === "string" && overrideCode) ? overrideCode.trim().toUpperCase() : document.getElementById("mp-join-code").value.trim().toUpperCase();
     if (!code) {
         notify("Missing Code", "Please enter a room code to join.", "error");
         return;
     }
-    setButtonLoading("btn-mp-join", "btn-mp-join-label", true, "Connecting to Host...", "Connect to Host", "fa-solid fa-plug");
+    _manualDisconnect = false;
+    _lastRoomCode = code;
+    if (!isReconnect) {
+        _reconnectAttempts = 0;
+        _tournamentEnded = false;
+        _rulesAppliedForRoom = "";
+    }
+    setButtonLoading("btn-mp-join", "btn-mp-join-label", true, isReconnect ? "Reconnecting..." : "Connecting to Host...", "Connect to Host", "fa-solid fa-plug");
     
-    peer = new Peer(PEER_CONFIG);
+    peer = new Peer(getPeerConfig());
     
     peer.on('open', (id) => {
         hostConnection = peer.connect(code, {
@@ -481,8 +709,12 @@ export function joinGame() {
         // Extended 30s timeout allows cross-network TURN/STUN NAT traversal
         _joinTimeoutHandle = setTimeout(() => {
             if (!isMultiplayerClient) {
-                notify("Join Timeout", "Host did not respond for code: " + code + ". Check connection or try again.", "error");
-                disconnect();
+                if (isReconnect && !_manualDisconnect) {
+                    scheduleReconnect(code);
+                } else {
+                    notify("Join Timeout", "Host did not respond for code: " + code + ". Check connection or try again.", "error");
+                    disconnect(true);
+                }
             }
         }, 30000);
         
@@ -493,6 +725,7 @@ export function joinGame() {
                 _joinTimeoutHandle = null;
             }
 
+            _reconnectAttempts = 0;
             isMultiplayerClient = true;
             isMultiplayerHost = false;
             roomCode = code;
@@ -500,7 +733,7 @@ export function joinGame() {
             // Bug 2 fix: stop the client's local simulation clock
             _stopClientClock();
 
-            notify("Connected!", "Joined host market: " + code, "success");
+            notify(isReconnect ? "Reconnected!" : "Connected!", (isReconnect ? "Restored session: " : "Joined host market: ") + code, "success");
             updateUIConnected("Client", code);
             startLatencyProbe();
             updateClientList();
@@ -513,16 +746,14 @@ export function joinGame() {
         hostConnection.on('close', () => {
             // Guard: if disconnect() already ran (e.g. user clicked disconnect),
             // this async close event must not fire a second "Disconnected" toast.
-            if (!isMultiplayerClient) return;
-            notify("Host Disconnected", "The host closed the market.", "error");
-            disconnect();
+            if (!isMultiplayerClient || _manualDisconnect) return;
+            scheduleReconnect(code);
         });
         
         hostConnection.on('error', (err) => {
             // Same guard: avoid double-disconnect if we're already tearing down.
-            if (!isMultiplayerClient) return;
-            notify("Connection Error", err.type, "error");
-            disconnect();
+            if (!isMultiplayerClient || _manualDisconnect) return;
+            scheduleReconnect(code);
         });
     });
 
@@ -533,17 +764,28 @@ export function joinGame() {
             _joinTimeoutHandle = null;
         }
         if (err.type === 'peer-unavailable') {
+            if (isReconnect && !_manualDisconnect) {
+                scheduleReconnect(code);
+                return;
+            }
             notify("Room Not Found", "No host found for code: " + code + ". Check the code and try again.", "error");
             // Bug 5 fix: cleanly close the half-open connection before nulling
             if (hostConnection) {
                 try { hostConnection.close(); } catch(_) {}
                 hostConnection = null;
             }
-            peer.destroy();
-            peer = null;
+            if (peer) {
+                peer.destroy();
+                peer = null;
+            }
+            resetButtonStates();
         } else {
+            if (isReconnect && !_manualDisconnect) {
+                scheduleReconnect(code);
+                return;
+            }
             notify("WebRTC Error", err.type, "error");
-            disconnect();
+            disconnect(true);
         }
     });
 }
@@ -564,7 +806,14 @@ function _stopClientClock() {
     }
 }
 
-export function disconnect() {
+export function disconnect(isAutoReconnectFail = false) {
+    _manualDisconnect = !isAutoReconnectFail;
+    if (_reconnectTimer) {
+        clearTimeout(_reconnectTimer);
+        _reconnectTimer = null;
+    }
+    _reconnectAttempts = 0;
+
     // Bug 6 fix: cancel any pending join timeout
     if (_joinTimeoutHandle) {
         clearTimeout(_joinTimeoutHandle);
@@ -576,6 +825,9 @@ export function disconnect() {
     _marketSynced = false;
     _sessionStartedAt = null;
     _connectionRoute = "--";
+    sessionRules = null;
+    _tournamentEnded = false;
+    _rulesAppliedForRoom = "";
 
     // Bug 1 fix: only restart the local clock if WE were the client
     const wasClient = isMultiplayerClient;
@@ -625,6 +877,22 @@ export function disconnect() {
 export function broadcastMarketTick(stateObj, stocksArr) {
     if (!isMultiplayerHost) return;
     _lastHostTickAt = Date.now();
+
+    // Tournament completion check
+    if (sessionRules && sessionRules.tournamentDays > 0 && !_tournamentEnded && stateObj.day >= (sessionRules.startDay + sessionRules.tournamentDays)) {
+        _tournamentEnded = true;
+        if (window._stopClientClockFn) window._stopClientClockFn();
+        const endPayload = JSON.stringify({ type: 'TOURNAMENT_END', day: stateObj.day });
+        clientConnections.forEach(c => {
+            if (c.open) {
+                try { c.send(endPayload); } catch (_) {}
+            }
+        });
+        const finalVal = calcPortfolioValue();
+        const retPct = sessionRules.startingCapital > 0 ? ((finalVal - sessionRules.startingCapital) / sessionRules.startingCapital) * 100 : 0;
+        notify("Tournament Finished!", "Final Portfolio: " + fmtCur(finalVal) + " (" + (retPct >= 0 ? "+" : "") + retPct.toFixed(2) + "%)", "success");
+    }
+
     if (clientConnections.length === 0) {
         _pendingNews.splice(0); // Bug D fix: flush stale news if no clients (splice in-place for consistency)
         return;
@@ -736,6 +1004,26 @@ function handleHostData(dataStr) {
                     window._tickClientEngine(msg.day, msg.time);
                 } else if (window.setClientTime) {
                     window.setClientTime(msg.day, msg.time);
+                }
+            }
+            if (msg.rules) {
+                sessionRules = msg.rules;
+                updateRulesBanner(sessionRules);
+                if (_rulesAppliedForRoom !== roomCode) {
+                    _rulesAppliedForRoom = roomCode;
+                    if (sessionRules.enforceCapital) {
+                        state.margin = sessionRules.startingCapital;
+                        state.positions = {};
+                        state.optionsPositions = {};
+                        state.pendingOrders = [];
+                        state.tradeHistory = [];
+                        state.totalBrokerage = 0;
+                        state.totalTaxesPaid = 0;
+                        notify("Session Rules Applied", "Starting capital standardized to " + fmtCur(sessionRules.startingCapital), "info");
+                    }
+                    if (!sessionRules.allowBots && window.BotManager && window.BotManager.activeBots) {
+                        Object.keys(window.BotManager.activeBots).forEach(t => window.BotManager.stop(t));
+                    }
                 }
             }
             if (msg.exchangeRates && window._EXCHANGE_RATES) {
@@ -858,6 +1146,25 @@ function handleHostData(dataStr) {
                     if (_idx !== -1) state.pendingOrders.splice(_idx, 1);
                 }
             }
+        } else if (msg.type === 'CHAT_MSG') {
+            appendChatMessage(msg.sender || "Peer", msg.text || "", false);
+        } else if (msg.type === 'TOURNAMENT_END') {
+            if (!_tournamentEnded) {
+                _tournamentEnded = true;
+                const finalVal = calcPortfolioValue();
+                const startCap = (sessionRules && sessionRules.startingCapital) || 100000;
+                const retPct = startCap > 0 ? ((finalVal - startCap) / startCap) * 100 : 0;
+                notify("Tournament Finished!", "Final Portfolio: " + fmtCur(finalVal) + " (" + (retPct >= 0 ? "+" : "") + retPct.toFixed(2) + "%)", "success");
+            }
+        } else if (msg.type === 'OPTION_ORDER_FILLED') {
+            let stock = stockMap ? stockMap[msg.ticker] : null;
+            if (stock) {
+                const EXCHANGE_RATES_REF = window._EXCHANGE_RATES || {};
+                const fxRate = EXCHANGE_RATES_REF[stock.currency] || 1;
+                if (processOptionTrade(stock, msg.side, msg.optType, msg.strike, msg.expiryType, msg.lots, msg.lotSize, fxRate, false, msg.price, msg.daysToExpiry)) {
+                    if (window.renderAllFromClient) window.renderAllFromClient();
+                }
+            }
         }
     } catch(e) {
         console.error("Error parsing host data", e);
@@ -949,6 +1256,46 @@ function handleClientData(conn, dataStr) {
                     id: msg.id
                 }));
             }
+        } else if (msg.type === 'PLACE_OPTION_ORDER') {
+            let stock = stockMap ? stockMap[msg.ticker] : null;
+            if (!stock) {
+                if (conn.open) conn.send(JSON.stringify({ type: 'ORDER_REJECTED', reason: 'Unknown ticker', id: msg.id }));
+                return;
+            }
+            if (stock.haltUntil && state.time < stock.haltUntil) {
+                if (conn.open) conn.send(JSON.stringify({ type: 'ORDER_REJECTED', reason: 'Stock is halted due to circuit limits', id: msg.id }));
+                return;
+            }
+            if (typeof msg.lots !== 'number' || isNaN(msg.lots) || msg.lots <= 0) {
+                if (conn.open) conn.send(JSON.stringify({ type: 'ORDER_REJECTED', reason: 'Invalid lot quantity', id: msg.id }));
+                return;
+            }
+            const daysLeft = Math.max(0.01, (msg.daysToExpiry || 4) - (state.time / (24 * 60)));
+            let fairPrem = calcPremium(msg.optType, msg.strike, stock.ltp, daysLeft, stock.iv);
+            let spread = fairPrem * 0.015;
+            let execPrem = msg.side === 'BUY' ? (fairPrem + spread) : Math.max(0.05, fairPrem - spread);
+            execPrem = parseFloat(execPrem.toFixed(stock.ltp < 10 ? 4 : 2));
+            if (conn.open) conn.send(JSON.stringify({
+                type: 'OPTION_ORDER_FILLED',
+                id: msg.id,
+                ticker: msg.ticker,
+                side: msg.side,
+                optType: msg.optType,
+                strike: msg.strike,
+                expiryType: msg.expiryType,
+                lots: msg.lots,
+                lotSize: msg.lotSize || (LOT_SIZES[stock.ticker] || 100),
+                price: execPrem,
+                daysToExpiry: msg.daysToExpiry || 4
+            }));
+        } else if (msg.type === 'CHAT_MSG') {
+            appendChatMessage(msg.sender || "Peer", msg.text || "", false);
+            const relayStr = JSON.stringify({ type: 'CHAT_MSG', sender: msg.sender || "Peer", text: msg.text || "", ts: msg.ts });
+            clientConnections.forEach(c => {
+                if (c !== conn && c.open) {
+                    try { c.send(relayStr); } catch (_) {}
+                }
+            });
         }
     } catch(e) {
         console.error("Error parsing client data", e);
@@ -988,8 +1335,10 @@ function applyHostTickToClient(msg) {
                 // Bug E fix: Client local IPO resolution
                 if (localStatus[ipo.id] === 'OPEN' && ipo.status === 'LISTED') {
                     if (ipo.userBids && ipo.userBids.lots > 0) {
-                        let allotmentChance = 1.0;
-                        if (ipo.oversubscription > 1) allotmentChance = 1.0 / (ipo.oversubscription * 0.5);
+                        let perLotChance = ipo.oversubscription <= 1
+                            ? 1.0
+                            : Math.max(0.15, Math.min(1.0, 1.0 / Math.sqrt(ipo.oversubscription)));
+                        let allotmentChance = 1.0 - Math.pow(1.0 - perLotChance, ipo.userBids.lots);
                         
                         if (Math.random() < allotmentChance) {
                             let qty = ipo.userBids.lots * ipo.lotSize;
@@ -1188,6 +1537,26 @@ export function sendOrderToHost(ticker, side, qty, orderId = null, tif = null) {
             qty: qty,
             id: orderId,
             tif: tif
+        }));
+        return orderId;
+    }
+    return null;
+}
+
+export function sendOptionOrderToHost(ticker, side, optType, strike, expiryType, lots, lotSize, daysToExpiry) {
+    if (isMultiplayerClient && hostConnection && hostConnection.open) {
+        const orderId = "opt_" + Math.random().toString(36).substring(2, 11);
+        hostConnection.send(JSON.stringify({
+            type: 'PLACE_OPTION_ORDER',
+            id: orderId,
+            ticker,
+            side,
+            optType,
+            strike,
+            expiryType,
+            lots,
+            lotSize,
+            daysToExpiry
         }));
         return orderId;
     }

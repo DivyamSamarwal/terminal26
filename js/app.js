@@ -2,7 +2,7 @@ import { getExpiryDays, generateStrikes, calcGreeks, calcPremium, openOptionChai
 import { renderSyndicateInventory, openSyndicateCrate, showCrateReveal, toggleSyndicateView } from './syndicate.js';
 import { generatePreHistory, generateIndexPreHistory, buildPreOHLC, mkStock, getNewsTargets } from './data.js';
 import { clearChartInstance, clearSubChartInstance, buildPanelChart, chartInstance, multiChartInstances, renderChart, renderSubChart, setChartLayout, setChartScale, setChartType, setIntervalDropdown, setViewLength, setupDrawingListenersForCanvas, setupDrawingTools, subChartInstance, updateAllPanels, updatePanelChart } from './charts.js';
-import { loadGame, saveGame, wipeGameData } from './storage.js';
+import { loadGame, saveGame, saveGameDebounced, wipeGameData } from './storage.js';
 import { generateTemplatedNews, newsEvents } from './news.js';
 import { calcCurrentNAV, mutualFunds } from './investments.js';
 import { BotManager } from './bot.js';
@@ -10,7 +10,7 @@ import { btChartInstance } from './studio.js';
 import { closeTerminalCustomization, openTerminalCustomization, tcState } from './customization.js';
 import { renderIPOUI, renderMFUI, processDailyInvestments } from './investments.js';
 import { updateAnalyticsLive, renderAnalytics } from './analytics.js';
-import { isMultiplayerClient, isMultiplayerHost, broadcastMarketTick, queueNewsForBroadcast, sendOrderToHost } from './multiplayer.js';
+import { isMultiplayerClient, isMultiplayerHost, broadcastMarketTick, queueNewsForBroadcast, sendOrderToHost, sendOptionOrderToHost } from './multiplayer.js';
 
 
 /**
@@ -1464,7 +1464,9 @@ export function initApp() {
 		}
 	});
 
-	initMarket(); // Save system removed due to lag
+	if (!loadGame()) {
+		initMarket();
+	}
 
 	populateExpiryDropdown();
 	setupListeners();
@@ -1483,6 +1485,7 @@ export function initApp() {
 	startClock();
 
 	// High-frequency HFT order book flicker (visual realism)
+	if (depthInterval) clearInterval(depthInterval);
 	depthInterval = setInterval(function () {
 		if (
 			state.activeStock &&
@@ -1513,7 +1516,15 @@ export function initApp() {
 		}
 	});
 
-	// setInterval(saveGame, 5000); // Removed due to lag
+	// Persist state on tab hide / page unload without polling lag
+	window.addEventListener("beforeunload", function () {
+		saveGame();
+	});
+	document.addEventListener("visibilitychange", function () {
+		if (document.visibilityState === "hidden") {
+			saveGame();
+		}
+	});
 }
 
 // Save system removed
@@ -2043,13 +2054,18 @@ function applySettings() {
 		// Reset everything
 		INITIAL_MARGIN = newCash;
 		state.margin = newCash;
+		state.totalBrokerage = 0;
+		state.totalTaxesPaid = 0;
 		state.positions = {};
 		state.optionsPositions = {};
-	if (!state.upcomingIPOs) state.upcomingIPOs = [];
-	if (!state.mfHoldings) state.mfHoldings = {};
+		state.upcomingIPOs = [];
+		state.ipoApplications = {};
+		state.mfHoldings = {};
+		state.sips = {};
 		state.slTargets = {};
 		state.pendingOrders = [];
 		state.tradeHistory = [];
+		state.botTradeHistory = [];
 		state.inventory = {
 			brokerageFreeDays: 0,
 			bailoutCards: 0,
@@ -2119,6 +2135,7 @@ function applySettings() {
 		document.getElementById("btn-play").classList.add("on");
 
 		startClock();
+		saveGame();
 		toast(
 			"Reset",
 			"Simulation reset with " + fmtCur(newCash) + " capital",
@@ -3539,9 +3556,11 @@ function processIPOListings() {
 			var listingPrice = parseFloat((ipo.issuePrice * (1 + premiumPct)).toFixed(2));
 			
 			// 2. Process Allotment Lottery
-						if (ipo.userBids.lots > 0) {
-				var allotmentChance = 1.0;
-				if (ipo.oversubscription > 1) allotmentChance = 1.0 / (ipo.oversubscription * 0.5); // Retail usually gets a slight bump over pure QIB oversub
+			if (ipo.userBids.lots > 0) {
+				var perLotChance = ipo.oversubscription <= 1
+					? 1.0
+					: Math.max(0.15, Math.min(1.0, 1.0 / Math.sqrt(ipo.oversubscription)));
+				var allotmentChance = 1.0 - Math.pow(1.0 - perLotChance, ipo.userBids.lots);
 				
 				if (pcg.random() < allotmentChance) {
 					// WINNER - refund blocked margin first, then deduct share cost
@@ -5028,6 +5047,7 @@ function processEquityTrade(stock, side, qty, price, isBot) {
 		state.positions[stock.ticker] = pos;
 	}
 
+	saveGameDebounced();
 	return true;
 }
 
@@ -5283,7 +5303,15 @@ function executeChainTrade(side, optType, strike, priceOverride) {
 	}
 	
 	var fxRate = EXCHANGE_RATES[stock.currency] || 1;
-	
+
+	if (isMultiplayerClient) {
+		var daysToExp = getExpiryDays();
+		if (sendOptionOrderToHost(stock.ticker, side, optType, strike, expiryType, lots, lotSize, daysToExp)) {
+			toast("Option Order Sent", "Waiting for host to fill " + side + " " + lots + " lots " + stock.ticker + " " + strike + " " + optType + "...", "info");
+		}
+		return;
+	}
+
 	if (processOptionTrade(stock, side, optType, strike, expiryType, lots, lotSize, fxRate, false, priceOverride)) {
 		renderAll();
 	}
@@ -8570,7 +8598,7 @@ function updateRealEstateUI() {
 					return m.propId === prop.id;
 				});
 				var debtToClear = mortgage
-					? (mortgage.principal / mortgage.daysTotal) * mortgage.daysLeft
+					? (mortgage.emi ? mortgage.emi * mortgage.daysLeft : (mortgage.principal / mortgage.daysTotal) * mortgage.daysLeft)
 					: 0;
 				var debtStr = mortgage
 					? fmtCur(debtToClear) +

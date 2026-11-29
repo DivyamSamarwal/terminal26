@@ -61,6 +61,9 @@ function generateStrikes(stock) {
 }
 
 function calcGreeks(type, strike, ltp, days, baseIv) {
+	if (!ltp || ltp <= 0 || !strike || strike <= 0) {
+		return { price: 0, delta: 0, gamma: 0, theta: 0, vega: 0, sigma: baseIv || 0.25 };
+	}
 	if (days === undefined) days = getExpiryDays() - getDayFraction();
 	var T = Math.max(0.001, days) / 252.0; // Time in years
 	var r = 0.05; // 5% Risk-free rate

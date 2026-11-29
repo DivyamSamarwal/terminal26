@@ -1,4 +1,5 @@
 import { EXCHANGE_RATES, LOT_SIZES, calcBollingerBands, calcEMA, calcMACD, calcPremium, calcRSI, calcSMA, fmtCur, generateStrikes, getDayFraction, isMarketOpen, pcg, processEquityTrade, processOptionTrade, renderAll, renderTopBar, state, stockMap, toast, selectStock } from './app.js';
+import { sessionRules } from './multiplayer.js';
 
 // ==================== ALGO BOT MANAGER ====================
 
@@ -447,6 +448,10 @@ var BotManager = {
 	activeBots: {},
 
 	start: function(ticker, config) {
+		if (sessionRules && sessionRules.allowBots === false) {
+			toast("Session Rule", "Algo bots are disabled by the multiplayer host.", "error");
+			return;
+		}
 		if (this.activeBots[ticker]) {
 			toast("Bot Error", "Bot is already running on " + ticker, "error");
 			return;

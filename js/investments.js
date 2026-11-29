@@ -118,6 +118,7 @@ function buyLumpsumMF() {
     amtInput.value = "";
     updateMfQuote();
     renderMFUI();
+    if (typeof renderTopBar === 'function') renderTopBar();
 };
 
 function sellMF(fundId) {
