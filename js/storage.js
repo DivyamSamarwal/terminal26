@@ -16,6 +16,10 @@ function generateChecksum(str) {
 var _saveDebounceTimer = null;
 
 function saveGame() {
+	if (_saveDebounceTimer) {
+		clearTimeout(_saveDebounceTimer);
+		_saveDebounceTimer = null;
+	}
 	try {
 		var stateCopy = Object.assign({}, state, {
 			activeStock: state.activeStock ? { ticker: state.activeStock.ticker } : null

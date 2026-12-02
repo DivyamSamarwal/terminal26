@@ -520,9 +520,16 @@ function updatePanelChart(chart, panelState, skipUpdate) {
 	chart._panelTicker = panelState.ticker;
 
 	var isLight = state.theme === 'light' || state.theme === 'sepia';
-	var fullHistory = stock.preHistory && stock.preHistory.length
-		? stock.preHistory.concat(stock.history)
-		: stock.history;
+	var viewLen = panelState.viewLen || 375;
+	var hist = stock.history || [];
+	var slice;
+	if (hist.length >= viewLen) {
+		slice = hist.slice(-viewLen);
+	} else {
+		var needed = viewLen - hist.length;
+		var pre = stock.preHistory && stock.preHistory.length ? stock.preHistory.slice(-needed) : [];
+		slice = pre.concat(hist);
+	}
 
 	// Update panel header price indicator
 	var panelId = chart.canvas.id.replace('panel-canvas-', '');
@@ -533,7 +540,6 @@ function updatePanelChart(chart, panelState, skipUpdate) {
 		var dayChg = stock.ltp - basePrice;
 		panelPriceEl.className = 'panel-price-ind ' + (dayChg >= 0 ? 'up' : 'dn');
 	}
-	var slice = fullHistory.slice(-(panelState.viewLen || 375));
 	
 	// Extract values correctly. stock.history is an array of objects `{o,h,l,c,v}`
 	var prices = slice.map(function(d) { return d.c !== undefined ? d.c : d; });

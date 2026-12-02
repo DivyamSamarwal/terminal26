@@ -11,6 +11,7 @@ import { closeTerminalCustomization, openTerminalCustomization, tcState } from '
 import { renderIPOUI, renderMFUI, processDailyInvestments } from './investments.js';
 import { updateAnalyticsLive, renderAnalytics } from './analytics.js';
 import { isMultiplayerClient, isMultiplayerHost, broadcastMarketTick, queueNewsForBroadcast, sendOrderToHost, sendOptionOrderToHost } from './multiplayer.js';
+import { parseTimeToMins, csvCell, calcIpoAllotmentChance } from './math-utils.js';
 
 
 /**
@@ -1326,6 +1327,7 @@ var drawingPlugin = {
 
 
 // ==================== CANDLESTICK PLUGIN ====================
+var _candleColorCache = { key: "", up: "#00c853", down: "#ff1744" };
 var candlestickPlugin = {
 	id: "candlestickDraw",
 	afterDatasetsDraw: function (chart) {
@@ -1339,9 +1341,17 @@ var candlestickPlugin = {
 		var chartArea = chart.chartArea;
 		if (!chartArea) return;
 
-		var computedStyle = getComputedStyle(document.body);
-		var upColor = document.body.style.getPropertyValue('--green') || computedStyle.getPropertyValue('--green').trim() || (isLight ? "#00a846" : "#00c853");
-		var downColor = document.body.style.getPropertyValue('--red') || computedStyle.getPropertyValue('--red').trim() || (isLight ? "#d50032" : "#ff1744");
+		var inlineUp = document.body.style.getPropertyValue('--green');
+		var inlineDown = document.body.style.getPropertyValue('--red');
+		var cacheKey = state.theme + "|" + inlineUp + "|" + inlineDown;
+		if (_candleColorCache.key !== cacheKey) {
+			var computedStyle = getComputedStyle(document.body);
+			_candleColorCache.up = inlineUp || computedStyle.getPropertyValue('--green').trim() || (isLight ? "#00a846" : "#00c853");
+			_candleColorCache.down = inlineDown || computedStyle.getPropertyValue('--red').trim() || (isLight ? "#d50032" : "#ff1744");
+			_candleColorCache.key = cacheKey;
+		}
+		var upColor = _candleColorCache.up;
+		var downColor = _candleColorCache.down;
 
 		function hexToRgbaStr(hex, alpha) {
 			hex = hex.replace('#', '');
@@ -1487,6 +1497,9 @@ export function initApp() {
 	// High-frequency HFT order book flicker (visual realism)
 	if (depthInterval) clearInterval(depthInterval);
 	depthInterval = setInterval(function () {
+		if (document.hidden) return;
+		var termView = document.getElementById("view-terminal");
+		if (termView && termView.classList.contains("hidden")) return;
 		if (
 			state.activeStock &&
 			!state.isPaused &&
@@ -1498,8 +1511,42 @@ export function initApp() {
 
 	// Keyboard Shortcuts
 	window.addEventListener("keydown", function (e) {
-		// Ignore if typing in an input/textarea
-		if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+		if (e.key === "Escape") {
+			var optModal = document.getElementById("option-chain-modal");
+			if (optModal && !optModal.classList.contains("hidden")) {
+				closeOptionChain();
+				return;
+			}
+			var studioOverlay = document.getElementById("custom-studio-overlay");
+			if (studioOverlay && !studioOverlay.classList.contains("hidden")) {
+				if (typeof window.closeCustomStudio === "function") window.closeCustomStudio();
+				else studioOverlay.classList.add("hidden");
+				return;
+			}
+			var analyticsPanel = document.getElementById("analytics-panel");
+			if (analyticsPanel && !analyticsPanel.classList.contains("hidden")) {
+				analyticsPanel.classList.add("hidden");
+				return;
+			}
+			var termView = document.getElementById("view-terminal");
+			if (termView && termView.classList.contains("hidden")) {
+				["view-bank", "view-realestate", "view-settings", "view-syndicate", "view-mf", "view-ipo", "view-customize", "view-multiplayer"].forEach(function (id) {
+					var el = document.getElementById(id);
+					if (el) el.classList.add("hidden");
+				});
+				termView.classList.remove("hidden");
+				renderAll();
+				return;
+			}
+		}
+
+		// Ignore if typing in an input/textarea/select or editable element
+		if (
+			e.target.tagName === "INPUT" ||
+			e.target.tagName === "TEXTAREA" ||
+			e.target.tagName === "SELECT" ||
+			e.target.isContentEditable
+		) return;
 
 		if (e.key === " ") { // Space
 			e.preventDefault();
@@ -1523,6 +1570,8 @@ export function initApp() {
 	document.addEventListener("visibilitychange", function () {
 		if (document.visibilityState === "hidden") {
 			saveGame();
+		} else if (document.visibilityState === "visible") {
+			renderAll();
 		}
 	});
 }
@@ -1757,6 +1806,15 @@ function setupListeners() {
 			if (btn.dataset.v !== undefined) {
 				qtyInput.value = parseInt(qtyInput.value || 0, 10) + parseInt(btn.dataset.v, 10);
 				updateOrderMargin();
+			} else if (btn.classList.contains("qty-pct-btn") && btn.dataset.pct !== undefined) {
+				var stock = state.activeStock;
+				if (!stock || stock.ltp <= 0) return;
+				var pct = parseFloat(btn.dataset.pct) / 100;
+				var priceINR = toINR(stock.ltp, stock.currency);
+				if (priceINR <= 0) return;
+				var affordable = Math.floor((state.margin * pct) / priceINR);
+				qtyInput.value = Math.max(1, affordable);
+				updateOrderMargin();
 			}
 		});
 	});
@@ -1878,6 +1936,23 @@ function setupListeners() {
 	}
 
 	// Watchlist market filter buttons
+	document.querySelectorAll(".amt-preset-btn").forEach(function (btn) {
+		btn.addEventListener("click", function () {
+			var target = document.getElementById(btn.dataset.target);
+			if (!target) return;
+			var val = 0;
+			if (btn.dataset.max === "loan") {
+				val = Math.floor(getMaxLoanAmount() / 1000) * 1000;
+			} else if (btn.dataset.max === "cash") {
+				val = Math.floor(state.margin / 100) * 100;
+			} else {
+				val = parseFloat(btn.dataset.amt) || 0;
+			}
+			target.value = Math.max(0, val);
+			target.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	});
+
 	document.querySelectorAll(".wl-mf-btn").forEach(function (btn) {
 		btn.addEventListener("click", function () {
 			document.querySelectorAll(".wl-mf-btn").forEach(function (b) {
@@ -1885,6 +1960,26 @@ function setupListeners() {
 			});
 			btn.classList.add("active");
 			state.wlMarketFilter = btn.dataset.market;
+			renderWatchlist();
+		});
+	});
+
+	document.querySelectorAll(".wl-head [data-sort]").forEach(function (hdr) {
+		hdr.addEventListener("click", function () {
+			var col = hdr.dataset.sort;
+			if (_wlSort.col === col) {
+				if (_wlSort.dir === -1) _wlSort.dir = 1;
+				else { _wlSort.col = null; _wlSort.dir = -1; }
+			} else {
+				_wlSort.col = col;
+				_wlSort.dir = col === "sym" ? 1 : -1;
+			}
+			document.querySelectorAll(".wl-head [data-sort]").forEach(function (h) {
+				var base = h.dataset.sort === "sym" ? "Symbol" : h.dataset.sort === "ltp" ? "LTP" : "Chg%";
+				h.textContent = _wlSort.col === h.dataset.sort
+					? base + (_wlSort.dir === 1 ? " \u25b2" : " \u25bc")
+					: base;
+			});
 			renderWatchlist();
 		});
 	});
@@ -2040,7 +2135,7 @@ function applySettings() {
 		return;
 	}
 
-	var cashChanged = Math.abs(newCash - state.margin) > 0.01;
+	var cashChanged = Math.abs(newCash - INITIAL_MARGIN) > 0.01;
 
 	NEWS_FREQ = newFreq;
 	VOL_MULTIPLIER = newVol;
@@ -2066,6 +2161,10 @@ function applySettings() {
 		state.pendingOrders = [];
 		state.tradeHistory = [];
 		state.botTradeHistory = [];
+		if (typeof BotManager !== "undefined" && BotManager.activeBots) {
+			BotManager.activeBots = {};
+			if (state.activeStock && BotManager.updateUI) BotManager.updateUI(state.activeStock.ticker);
+		}
 		state.inventory = {
 			brokerageFreeDays: 0,
 			bailoutCards: 0,
@@ -2470,6 +2569,7 @@ function switchBottomTab(tab) {
 	var botTbl = document.getElementById("bot-stats-table");
 	if (botTbl) botTbl.classList.toggle("hidden", tab !== "bot-stats");
 
+	if (tab === "equity") renderPositionsTable();
 	if (tab === "options") renderOptionsTable();
 	if (tab === "pending") renderPendingTable();
 	if (tab === "history") renderHistoryTable();
@@ -3557,10 +3657,7 @@ function processIPOListings() {
 			
 			// 2. Process Allotment Lottery
 			if (ipo.userBids.lots > 0) {
-				var perLotChance = ipo.oversubscription <= 1
-					? 1.0
-					: Math.max(0.15, Math.min(1.0, 1.0 / Math.sqrt(ipo.oversubscription)));
-				var allotmentChance = 1.0 - Math.pow(1.0 - perLotChance, ipo.userBids.lots);
+				var allotmentChance = calcIpoAllotmentChance(ipo.oversubscription, ipo.userBids.lots);
 				
 				if (pcg.random() < allotmentChance) {
 					// WINNER - refund blocked margin first, then deduct share cost
@@ -5323,11 +5420,13 @@ function executeChainTrade(side, optType, strike, priceOverride) {
 // Coalesce multiple rapid renderAll() calls into one paint per animation frame
 var _rafPending = false;
 function renderAll() {
+	if (document.hidden) return;
 	if (_rafPending) return;
 	_rafPending = true;
 	requestAnimationFrame(function () {
 		try {
 		_rafPending = false;
+		if (document.hidden) return;
 
 		// 1. LIVE ANALYTICS HOOK (Runs every tick if the panel is open)
 		var analyticsEl = document.getElementById("analytics-panel");
@@ -5339,9 +5438,14 @@ function renderAll() {
 
 		// 2. STANDARD TERMINAL RENDER
 		renderTopBar();
+
+		// Skip heavy terminal DOM/chart updates when viewing Bank/MF/IPO/Settings/etc.
+		var termView = document.getElementById("view-terminal");
+		if (termView && termView.classList.contains("hidden")) return;
+
 		renderWatchlist();
 		renderActiveStock();
-		renderPositionsTable();
+		if (state.activeBottomTab === "equity") renderPositionsTable();
 		if (state.activeTab === "options") renderOptionChain();
 		if (state.activeBottomTab === "options") renderOptionsTable();
 		if (state.activeBottomTab === "pending") renderPendingTable();
@@ -5494,6 +5598,7 @@ function renderTopBar() {
 	if (elMax) elMax.textContent = "Max: " + fmtCur(getMaxLoanAmount());
 }
 
+var _wlSort = { col: null, dir: -1 };
 function renderWatchlist() {
 	var list = document.getElementById("watchlist");
 	var searchEl = document.getElementById("wl-search-input");
@@ -5502,9 +5607,13 @@ function renderWatchlist() {
 	var byMarket =
 		mf === "ALL"
 			? marketStocks
-			: marketStocks.filter(function (s) {
-					return s.market === mf;
-				});
+			: mf === "HELD"
+				? marketStocks.filter(function (s) {
+						return state.positions[s.ticker] && state.positions[s.ticker].qty !== 0;
+					})
+				: marketStocks.filter(function (s) {
+						return s.market === mf;
+					});
 	var filtered = query
 		? byMarket.filter(function (s) {
 				return (
@@ -5514,6 +5623,20 @@ function renderWatchlist() {
 				);
 			})
 		: byMarket;
+
+	if (_wlSort.col && filtered.length > 1) {
+		filtered = filtered.slice().sort(function (a, b) {
+			if (_wlSort.col === "sym") {
+				return a.ticker.localeCompare(b.ticker) * _wlSort.dir;
+			}
+			if (_wlSort.col === "ltp") {
+				return (a.ltp - b.ltp) * _wlSort.dir;
+			}
+			var pa = a.prevClose ? (a.ltp - a.prevClose) / a.prevClose : 0;
+			var pb = b.prevClose ? (b.ltp - b.prevClose) / b.prevClose : 0;
+			return (pa - pb) * _wlSort.dir;
+		});
+	}
 
 	var orderKey = filtered
 		.map(function (s) {
@@ -5549,42 +5672,18 @@ function renderWatchlist() {
 		});
 		html += "</div>";
 		list.innerHTML = html;
+		_wlLastOrder = "__HEATMAP__";
 		var cntEl0 = document.getElementById("wl-count");
-		if (cntEl0) cntEl0.textContent = "Heatmap";
-		return;
-	}
-
-
-	if (state.wlMarketFilter === "HEATMAP") {
-		list = document.getElementById("watchlist");
-		list.innerHTML = "";
-		html = "<div style='display:flex; flex-wrap:wrap; padding:5px; gap:4px;'>";
-		marketStocks.forEach(function(s) {
-			if (query && s.ticker.indexOf(query) === -1 && s.name.toUpperCase().indexOf(query) === -1) return;
-			var pct = s.prevClose ? (s.ltp - s.prevClose) / s.prevClose : 0;
-			var pctStr = (pct * 100).toFixed(2) + "%";
-			var intensity = Math.min(1, Math.abs(pct) * 20); 
-			var bg;
-			if (pct > 0) bg = "rgba(0, 255, 0, " + (0.2 + intensity * 0.8) + ")";
-			else if (pct < 0) bg = "rgba(255, 0, 0, " + (0.2 + intensity * 0.8) + ")";
-			else bg = "var(--border)";
-			
-			html += "<div onclick='selectStock(\"" + s.ticker + "\")' style='flex:1 1 80px; height:60px; background:" + bg + "; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:4px; cursor:pointer; text-shadow:0 1px 2px rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.1);'>" +
-				"<span style='font-weight:bold; font-size:12px;'>" + s.ticker + "</span>" +
-				"<span style='font-size:10px;'>" + (pct > 0 ? "+" : "") + pctStr + "</span>" +
-				"</div>";
-		});
-		html += "</div>";
-		list.innerHTML = html;
-		cntEl0 = document.getElementById("wl-count");
 		if (cntEl0) cntEl0.textContent = "Heatmap";
 		return;
 	}
 
 	if (filtered.length === 0) {
 		if (needsRebuild) {
-			list.innerHTML =
-				'<div class="wl-empty">No stocks match "' + query + '"</div>';
+			var emptyMsg = (mf === "HELD" && !query)
+				? "No open positions"
+				: 'No stocks match "' + escapeHtmlGlobal(query) + '"';
+			list.innerHTML = '<div class="wl-empty">' + emptyMsg + '</div>';
 			_wlLastOrder = orderKey;
 		}
 		cntEl0 = document.getElementById("wl-count");
@@ -5742,7 +5841,7 @@ function selectStock(stock) {
 	// Automatically switch back to terminal view if they are in IPO/MF/Bank/etc.
 	var term = document.getElementById("view-terminal");
 	if (term && term.classList.contains("hidden")) {
-		var views = ["view-bank", "view-realestate", "view-settings", "view-syndicate", "view-mf", "view-ipo", "view-customize"];
+		var views = ["view-bank", "view-realestate", "view-settings", "view-syndicate", "view-mf", "view-ipo", "view-customize", "view-multiplayer"];
 		views.forEach(function(id) {
 			var el = document.getElementById(id);
 			if (el) {
@@ -5760,6 +5859,9 @@ function selectStock(stock) {
 
 	// Trigger main UI update
 	renderAll();
+	if (typeof BotManager !== "undefined" && BotManager.updateUI) {
+		BotManager.updateUI(stock.ticker);
+	}
 
 	if (state.activeTab === "options") renderOptionChain();
 
@@ -7388,8 +7490,19 @@ function cancelPendingOrder(id) {
 	}
 }
 
+var _historyRenderSig = "";
 function renderHistoryTable() {
 	var tbody = document.getElementById("history-tbody");
+	if (!tbody) return;
+
+	var botLen = state.botTradeHistory ? state.botTradeHistory.length : 0;
+	var lastM = state.tradeHistory.length ? state.tradeHistory[state.tradeHistory.length - 1] : null;
+	var lastB = botLen ? state.botTradeHistory[botLen - 1] : null;
+	var sig = state.tradeHistory.length + "|" + botLen + "|" +
+		(lastM ? lastM.day + ":" + lastM.time + ":" + lastM.ticker + ":" + lastM.side : "") + "|" +
+		(lastB ? lastB.day + ":" + lastB.time + ":" + lastB.ticker + ":" + lastB.side : "");
+	if (tbody.children.length > 0 && _historyRenderSig === sig) return;
+	_historyRenderSig = sig;
 
 	var combinedHistory = [];
 	state.tradeHistory.forEach(function(t) { 
@@ -7409,19 +7522,7 @@ function renderHistoryTable() {
 
 	combinedHistory.sort(function(a, b) {
 		if (b.day !== a.day) return b.day - a.day;
-		
-		function parseToMins(tStr) {
-			var parts = tStr.split(" ");
-			if (parts.length !== 2) return 0;
-			var hm = parts[0].split(":");
-			var h = parseInt(hm[0], 10) || 0;
-			var m = parseInt(hm[1], 10) || 0;
-			if (parts[1] === "PM" && h !== 12) h += 12;
-			if (parts[1] === "AM" && h === 12) h = 0;
-			return h * 60 + m;
-		}
-		
-		if (b.time !== a.time) return parseToMins(b.time) - parseToMins(a.time);
+		if (b.time !== a.time) return parseTimeToMins(b.time) - parseTimeToMins(a.time);
 		return 0;
 	});
 
@@ -7439,6 +7540,13 @@ function renderHistoryTable() {
 		}
 
 		var tr = document.createElement("tr");
+		if (stockMap[trade.ticker]) {
+			tr.style.cursor = "pointer";
+			tr.title = "Click to select " + trade.ticker;
+			tr.onclick = function () {
+				selectStock(stockMap[trade.ticker]);
+			};
+		}
 		tr.innerHTML =
 			'<td class="mono">' +
 			trade.time +
@@ -7473,168 +7581,383 @@ function renderHistoryTable() {
 }
 
 function exportPremiumStatement() {
-	if (state.tradeHistory.length === 0 && (!state.botTradeHistory || state.botTradeHistory.length === 0)) {
-		toast("Export", "No trade history to export", "error");
+	var hasEquityTrades = state.tradeHistory.length > 0;
+	var hasBotTrades = state.botTradeHistory && state.botTradeHistory.length > 0;
+	var hasOpenPositions = Object.keys(state.positions).some(function(t) { return state.positions[t].qty !== 0; });
+	var hasMFHoldings = state.mfHoldings && Object.keys(state.mfHoldings).length > 0;
+
+	if (!hasEquityTrades && !hasBotTrades && !hasOpenPositions && !hasMFHoldings) {
+		toast("Export", "No data to export yet", "error");
 		return;
 	}
 
+	// ── Build combined trade history ──────────────────────────────────────────
 	var combinedHistory = [];
-	state.tradeHistory.forEach(function(t) { 
-		var t2 = Object.assign({}, t); t2.executor = "Manual"; combinedHistory.push(t2); 
+	state.tradeHistory.forEach(function(t) {
+		var t2 = Object.assign({}, t); t2.executor = "Manual"; combinedHistory.push(t2);
 	});
-	if (state.botTradeHistory) {
-		state.botTradeHistory.forEach(function(t) { 
-			var t2 = Object.assign({}, t); t2.executor = "Bot"; combinedHistory.push(t2); 
+	if (hasBotTrades) {
+		state.botTradeHistory.forEach(function(t) {
+			var t2 = Object.assign({}, t); t2.executor = "Bot"; combinedHistory.push(t2);
 		});
 	}
 
 	combinedHistory.sort(function(a, b) {
 		if (a.day !== b.day) return a.day - b.day;
-		
-		function parseToMins(tStr) {
-			var parts = tStr.split(" ");
-			if (parts.length !== 2) return 0;
-			var hm = parts[0].split(":");
-			var h = parseInt(hm[0], 10) || 0;
-			var m = parseInt(hm[1], 10) || 0;
-			if (parts[1] === "PM" && h !== 12) h += 12;
-			if (parts[1] === "AM" && h === 12) h = 0;
-			return h * 60 + m;
-		}
-		
-		return parseToMins(a.time) - parseToMins(b.time);
+		return parseTimeToMins(a.time) - parseTimeToMins(b.time);
 	});
 
-	var posValue = calcEquityValue();
-	var optValue = calcOptionsValue();
-	var unrealizedPNL = calcTotalPNL();
+	// ── Summary metrics ───────────────────────────────────────────────────────
+	var unrealizedPNL  = calcTotalPNL();
 	var portfolioValue = calcPortfolioValue();
-	var overallPNL = portfolioValue - INITIAL_MARGIN;
-	var overallPNLPct = ((overallPNL / INITIAL_MARGIN) * 100).toFixed(2);
-	var pnlClass = overallPNL >= 0 ? "positive" : "negative";
+	var overallPNL     = portfolioValue - INITIAL_MARGIN;
+	var overallPNLPct  = INITIAL_MARGIN > 0 ? ((overallPNL / INITIAL_MARGIN) * 100).toFixed(2) : "0.00";
+	var totalBrokerage = state.totalBrokerage || 0;
+	var totalTax       = state.totalTaxesPaid || 0;
 
-	if (window.jspdf && window.jspdf.jsPDF) {
-		var doc = new window.jspdf.jsPDF('landscape', 'pt', 'a4');
-		
-		// Dark mode background
-		doc.setFillColor(5, 6, 8);
-		doc.rect(0, 0, doc.internal.pageSize.width, doc.internal.pageSize.height, 'F');
-		
-		doc.setTextColor(255, 255, 255);
-		doc.setFontSize(24);
-		doc.setFont("helvetica", "bold");
-		doc.text("TRADING TERMINAL", 40, 50);
-		
-		doc.setTextColor(148, 163, 184);
-		doc.setFontSize(12);
-		doc.setFont("helvetica", "normal");
-		doc.text("Premium Account Statement", 40, 70);
-		
-		doc.setFontSize(10);
-		var rightX = doc.internal.pageSize.width - 40;
-		doc.text("Generated: Day " + state.day, rightX, 50, { align: "right" });
-		doc.text("Total Trades: " + combinedHistory.length, rightX, 65, { align: "right" });
-		
-		// Blue accent bar at top
-		doc.setFillColor(59, 130, 246);
-		doc.rect(0, 0, doc.internal.pageSize.width, 8, 'F');
-		
-		// Metrics
-		var startY = 120;
-		var drawMetric = function(label, value, x, isPositive, isNegative) {
-			// Draw rounded card background
-			doc.setFillColor(20, 22, 28);
-			doc.setDrawColor(255, 255, 255, 0.1);
-			doc.setLineWidth(0.5);
-			doc.roundedRect(x - 15, startY - 20, 180, 60, 6, 6, 'FD');
-			
-			doc.setFontSize(10);
-			doc.setFont("helvetica", "bold");
-			doc.setTextColor(148, 163, 184);
-			doc.text(label, x, startY);
-			
-			doc.setFontSize(16);
-			if (isPositive) doc.setTextColor(16, 185, 129);
-			else if (isNegative) doc.setTextColor(239, 68, 68);
-			else doc.setTextColor(255, 255, 255);
-			doc.text(value, x, startY + 20);
-		};
-		
-		drawMetric("NET WORTH", fmtCur(portfolioValue), 55);
-		var pnlStr = (overallPNL >= 0 ? "+" : "") + fmtCur(overallPNL) + " (" + overallPNLPct + "%)";
-		drawMetric("TOTAL P&L", pnlStr, 255, overallPNL >= 0, overallPNL < 0);
-		drawMetric("CASH BALANCE", fmtCur(state.margin), 455);
-		var upnlStr = (unrealizedPNL >= 0 ? "+" : "") + fmtCur(unrealizedPNL);
-		drawMetric("UNREALIZED P&L", upnlStr, 655, unrealizedPNL >= 0, unrealizedPNL < 0);
-		
-		var rows = [];
+	// Realized P&L = sum of pnl fields on SELL/COVER/SETTLE/EXPIRED trades
+	var realizedPNL = combinedHistory.reduce(function(acc, t) {
+		return acc + (t.pnl != null ? t.pnl : 0);
+	}, 0);
+
+	function buildCSV() {
+		var lines = [];
+		// UTF-8 BOM for Excel
+		lines.push("\uFEFF");
+
+		// === SUMMARY ===
+		lines.push("DALAL STREET TERMINAL — Account Statement");
+		lines.push("Generated Day," + state.day);
+		lines.push("Starting Capital," + INITIAL_MARGIN.toFixed(2));
+		lines.push("Portfolio Value," + portfolioValue.toFixed(2));
+		lines.push("Overall P&L," + overallPNL.toFixed(2) + "," + overallPNLPct + "%");
+		lines.push("Realized P&L," + realizedPNL.toFixed(2));
+		lines.push("Unrealized P&L," + unrealizedPNL.toFixed(2));
+		lines.push("Total Brokerage Paid," + totalBrokerage.toFixed(2));
+		lines.push("Total STT/Tax Paid," + totalTax.toFixed(2));
+		lines.push("Cash Balance," + state.margin.toFixed(2));
+		lines.push("Total Trades," + combinedHistory.length);
+		lines.push("");
+
+		// === TRADE BOOK ===
+		lines.push("=== TRADE BOOK ===");
+		lines.push(["Day","Time","Executor","Symbol","Type","Side","Qty","Price","Value (INR)","P&L (INR)","Brokerage","Tax"].map(csvCell).join(","));
 		combinedHistory.forEach(function(t) {
-			var pnlFormatted = t.pnl != null ? fmtCur(t.pnl) : "-";
-			if(t.pnl != null && t.pnl > 0) pnlFormatted = "+" + pnlFormatted;
-			rows.push([
-				"Day " + t.day + " " + t.time,
+			lines.push([
+				t.day,
+				t.time || "",
 				t.executor,
 				t.ticker,
-				t.type,
+				t.type || "EQ",
 				t.side,
-				t.qty.toString(),
+				t.qty,
+				(t.price != null && !isNaN(t.price)) ? t.price.toFixed(2) : "",
+				(t.value != null) ? t.value.toFixed(2) : "",
+				(t.pnl  != null) ? t.pnl.toFixed(2)  : "",
+				(t.brokerage != null) ? t.brokerage.toFixed(2) : "",
+				(t.tax != null) ? t.tax.toFixed(2) : ""
+			].map(csvCell).join(","));
+		});
+		lines.push("");
+
+		// === OPEN POSITIONS ===
+		var posKeys = Object.keys(state.positions).filter(function(t) { return state.positions[t].qty !== 0; });
+		if (posKeys.length > 0) {
+			lines.push("=== OPEN EQUITY POSITIONS ===");
+			lines.push(["Symbol","Qty","Avg Price","LTP","Unrealized P&L","Value (INR)"].map(csvCell).join(","));
+			posKeys.forEach(function(ticker) {
+				var pos = state.positions[ticker];
+				var s   = stockMap[ticker];
+				if (!s) return;
+				var ltp = s.ltp || 0;
+				var pnl = pos.qty > 0 ? (ltp - pos.avgPrice) * pos.qty : (pos.avgPrice - ltp) * Math.abs(pos.qty);
+				var val = toINR(ltp * Math.abs(pos.qty), s.currency);
+				lines.push([ticker, pos.qty, pos.avgPrice.toFixed(2), ltp.toFixed(2), pnl.toFixed(2), val.toFixed(2)].map(csvCell).join(","));
+			});
+			lines.push("");
+		}
+
+		// === OPTIONS POSITIONS ===
+		var optKeys = Object.keys(state.optionsPositions || {});
+		if (optKeys.length > 0) {
+			lines.push("=== OPEN OPTIONS POSITIONS ===");
+			lines.push(["Key","Symbol","Type","Strike","Lots","LotSize","Avg Premium","Expiry (days)"].map(csvCell).join(","));
+			optKeys.forEach(function(k) {
+				var p = state.optionsPositions[k];
+				lines.push([k, p.ticker, p.type, p.strike, p.lots, p.lotSize, p.avgPremium != null ? p.avgPremium.toFixed(2) : "", p.daysToExpiry].map(csvCell).join(","));
+			});
+			lines.push("");
+		}
+
+		// === MF HOLDINGS ===
+		if (hasMFHoldings) {
+			lines.push("=== MUTUAL FUND HOLDINGS ===");
+			lines.push(["Fund","Units","Avg NAV","Invested (INR)"].map(csvCell).join(","));
+			Object.keys(state.mfHoldings).forEach(function(fund) {
+				var h = state.mfHoldings[fund];
+				lines.push([fund, (h.units || 0).toFixed(4), (h.avgNav || 0).toFixed(4), (h.invested || 0).toFixed(2)].map(csvCell).join(","));
+			});
+		}
+
+		return lines.join("\r\n");
+	}
+
+	// ── PDF export ────────────────────────────────────────────────────────────
+	if (window.jspdf && window.jspdf.jsPDF) {
+		toast("Export", "Generating PDF…", "info");
+		var doc = new window.jspdf.jsPDF('landscape', 'pt', 'a4');
+		var PW = doc.internal.pageSize.width;
+		var PH = doc.internal.pageSize.height;
+
+		function paintBackground() {
+			doc.setFillColor(5, 6, 8);
+			doc.rect(0, 0, PW, PH, 'F');
+			doc.setFillColor(59, 130, 246);
+			doc.rect(0, 0, PW, 8, 'F');
+		}
+
+		function footerText() {
+			doc.setFontSize(9);
+			doc.setFont("helvetica", "normal");
+			doc.setTextColor(100, 116, 139);
+			doc.text("Dalal Street Terminal — Simulated trading. Not real financial advice.", PW / 2, PH - 15, { align: "center" });
+		}
+
+		// Page 1 header
+		paintBackground();
+		doc.setTextColor(255, 255, 255);
+		doc.setFontSize(22);
+		doc.setFont("helvetica", "bold");
+		doc.text("DALAL STREET TERMINAL", 40, 48);
+		doc.setTextColor(148, 163, 184);
+		doc.setFontSize(11);
+		doc.setFont("helvetica", "normal");
+		doc.text("Premium Account Statement — Day " + state.day, 40, 66);
+		doc.setFontSize(10);
+		doc.text("Total Trades: " + combinedHistory.length + "   |   Starting Capital: " + fmtCur(INITIAL_MARGIN), PW - 40, 48, { align: "right" });
+
+		// Row 1 of metric cards: Net Worth, Overall P&L, Cash, Unrealized P&L
+		var cardY = 115;
+		var cardW = 170; var cardH = 58; var cardGap = 10;
+		var col1 = 40;
+		var metrics1 = [
+			{ label: "NET WORTH",      value: fmtCur(portfolioValue),  pos: overallPNL >= 0, neg: overallPNL < 0 },
+			{ label: "OVERALL P&L",    value: (overallPNL >= 0 ? "+" : "") + fmtCur(overallPNL) + " (" + overallPNLPct + "%)", pos: overallPNL >= 0, neg: overallPNL < 0 },
+			{ label: "REALIZED P&L",   value: (realizedPNL >= 0 ? "+" : "") + fmtCur(realizedPNL), pos: realizedPNL > 0, neg: realizedPNL < 0 },
+			{ label: "UNREALIZED P&L", value: (unrealizedPNL >= 0 ? "+" : "") + fmtCur(unrealizedPNL), pos: unrealizedPNL > 0, neg: unrealizedPNL < 0 }
+		];
+		var metrics2 = [
+			{ label: "CASH BALANCE",   value: fmtCur(state.margin),    pos: false, neg: false },
+			{ label: "BROKERAGE PAID", value: fmtCur(totalBrokerage),  pos: false, neg: totalBrokerage > 0 },
+			{ label: "STT / TAX PAID", value: fmtCur(totalTax),        pos: false, neg: totalTax > 0 },
+			{ label: "RETURN %",       value: (overallPNL >= 0 ? "+" : "") + overallPNLPct + "%", pos: overallPNL >= 0, neg: overallPNL < 0 }
+		];
+
+		function drawMetricRow(mArr, rowY) {
+			mArr.forEach(function(m, i) {
+				var cx = col1 + i * (cardW + cardGap);
+				doc.setFillColor(18, 20, 26);
+				doc.setDrawColor(40, 44, 54);
+				doc.setLineWidth(0.5);
+				doc.roundedRect(cx, rowY, cardW, cardH, 5, 5, 'FD');
+				doc.setFontSize(9);
+				doc.setFont("helvetica", "bold");
+				doc.setTextColor(100, 116, 139);
+				doc.text(m.label, cx + 10, rowY + 16);
+				doc.setFontSize(13);
+				doc.setFont("helvetica", "bold");
+				if (m.pos) doc.setTextColor(16, 185, 129);
+				else if (m.neg) doc.setTextColor(239, 68, 68);
+				else doc.setTextColor(226, 232, 240);
+				doc.text(m.value, cx + 10, rowY + 36);
+			});
+		}
+
+		drawMetricRow(metrics1, cardY);
+		drawMetricRow(metrics2, cardY + cardH + 6);
+
+		// ── Trade Book table ──────────────────────────────────────────────────
+		var tradeRows = [];
+		combinedHistory.forEach(function(t) {
+			var pnlFmt = t.pnl != null ? (t.pnl >= 0 ? "+" : "") + t.pnl.toFixed(2) : "-";
+			var brkFmt = t.brokerage != null ? t.brokerage.toFixed(2) : "-";
+			var taxFmt = t.tax != null ? t.tax.toFixed(2) : "-";
+			tradeRows.push([
+				"D" + t.day + " " + (t.time || ""),
+				t.executor,
+				t.ticker,
+				t.type || "EQ",
+				t.side,
+				t.qty,
 				(t.price != null && !isNaN(t.price)) ? t.price.toFixed(2) : "-",
-				fmtCur(t.value),
-				pnlFormatted
+				t.value != null ? t.value.toFixed(2) : "-",
+				pnlFmt,
+				brkFmt,
+				taxFmt
 			]);
 		});
-		
-		doc.autoTable({
-			startY: startY + 60,
-			head: [['Time', 'Executor', 'Symbol', 'Type', 'Action', 'Qty', 'Price', 'Value', 'P&L']],
-			body: rows,
-			theme: 'grid',
-			styles: { font: "helvetica", textColor: [226, 232, 240], lineColor: [30, 34, 40], lineWidth: 1 },
-			headStyles: { fillColor: [20, 22, 28], textColor: [148, 163, 184], fontStyle: 'bold' },
-			bodyStyles: { fillColor: [5, 6, 8] },
-			alternateRowStyles: { fillColor: [15, 16, 20] },
-			columnStyles: {
-				5: { halign: 'right' },
-				6: { halign: 'right' },
-				7: { halign: 'right' },
-				8: { halign: 'right' }
-			},
-			didParseCell: function(data) {
-				if (data.section === 'body') {
-					if (data.column.index === 8) {
-						var val = data.cell.raw;
-						if (val.startsWith('+')) data.cell.styles.textColor = [16, 185, 129];
-						else if (val.startsWith('-') && val !== '-') data.cell.styles.textColor = [239, 68, 68];
+
+		var tableStartY = cardY + cardH * 2 + 20;
+		var nextSectionY = tableStartY;
+
+		if (tradeRows.length > 0) {
+			doc.setFontSize(11);
+			doc.setFont("helvetica", "bold");
+			doc.setTextColor(226, 232, 240);
+			doc.text("Trade Book", 40, tableStartY - 4);
+
+			doc.autoTable({
+				startY: tableStartY,
+				head: [['Time', 'By', 'Symbol', 'Type', 'Side', 'Qty', 'Price', 'Value', 'P&L', 'Brkrg', 'Tax']],
+				body: tradeRows,
+				theme: 'grid',
+				styles: { font: "helvetica", fontSize: 8, textColor: [200, 210, 220], lineColor: [30, 34, 40], lineWidth: 0.5 },
+				headStyles: { fillColor: [18, 20, 26], textColor: [100, 116, 139], fontStyle: 'bold', fontSize: 8 },
+				bodyStyles: { fillColor: [5, 6, 8] },
+				alternateRowStyles: { fillColor: [12, 14, 18] },
+				columnStyles: {
+					5: { halign: 'right' }, 6: { halign: 'right' },
+					7: { halign: 'right' }, 8: { halign: 'right' },
+					9: { halign: 'right' }, 10: { halign: 'right' }
+				},
+				willDrawPage: function(data) {
+					if (data.pageNumber > 1) paintBackground();
+				},
+				didParseCell: function(data) {
+					if (data.section !== 'body') return;
+					var idx = data.column.index;
+					var raw = data.cell.raw;
+					// P&L column coloring
+					if (idx === 8) {
+						if (typeof raw === 'string' && raw.startsWith('+')) data.cell.styles.textColor = [16, 185, 129];
+						else if (typeof raw === 'string' && raw.startsWith('-') && raw !== '-') data.cell.styles.textColor = [239, 68, 68];
 					}
-					if (data.column.index === 4) {
-						val = data.cell.raw;
-						if (val === 'BUY') data.cell.styles.textColor = [16, 185, 129];
-						else if (val === 'SELL') data.cell.styles.textColor = [239, 68, 68];
-						else if (val === 'SHORT') data.cell.styles.textColor = [234, 179, 8];
-						else if (val === 'COVER') data.cell.styles.textColor = [59, 130, 246];
-						else if (val === 'LIQUIDATED') data.cell.styles.textColor = [239, 68, 68];
+					// Side column coloring
+					if (idx === 4) {
+						if (raw === 'BUY')        data.cell.styles.textColor = [16, 185, 129];
+						else if (raw === 'SELL')  data.cell.styles.textColor = [239, 68, 68];
+						else if (raw === 'SHORT') data.cell.styles.textColor = [234, 179, 8];
+						else if (raw === 'COVER') data.cell.styles.textColor = [59, 130, 246];
+						else if (raw === 'LIQUIDATED') data.cell.styles.textColor = [239, 68, 68];
 					}
-				}
-			},
-			didDrawPage: function(data) {
-				doc.setFontSize(10);
-				doc.setTextColor(148, 163, 184);
-				doc.text(
-					"Generated automatically by Trading Terminal. All balances are simulated.",
-					doc.internal.pageSize.width / 2,
-					doc.internal.pageSize.height - 20,
-					{ align: "center" }
-				);
+				},
+				didDrawPage: function() { footerText(); }
+			});
+			nextSectionY = doc.lastAutoTable.finalY + 24;
+		}
+
+		// ── Open Equity Positions table ───────────────────────────────────────
+		var openPosKeys = Object.keys(state.positions).filter(function(t) { return state.positions[t].qty !== 0; });
+		if (openPosKeys.length > 0) {
+			var posRows = openPosKeys.map(function(ticker) {
+				var pos = state.positions[ticker];
+				var s   = stockMap[ticker];
+				if (!s) return [ticker, pos.qty, "-", "-", "-", "-"];
+				var ltp  = s.ltp || 0;
+				var fx   = EXCHANGE_RATES[s.currency] || 1;
+				var uPNL = pos.qty > 0 ? (ltp - pos.avgPrice) * pos.qty * fx : (pos.avgPrice - ltp) * Math.abs(pos.qty) * fx;
+				var mval = ltp * Math.abs(pos.qty) * fx;
+				var pnlFmt = (uPNL >= 0 ? "+" : "") + uPNL.toFixed(2);
+				return [ticker, pos.qty, pos.avgPrice.toFixed(2), ltp.toFixed(2), pnlFmt, mval.toFixed(2)];
+			});
+
+			var posY = nextSectionY;
+			if (posY > PH - 80) {
+				doc.addPage();
+				paintBackground();
+				footerText();
+				posY = 48;
 			}
-		});
-		
-		toast("Export", "Generating Native PDF...", "info");
-		doc.save("Premium_Statement_Day" + state.day + ".pdf");
+			doc.setFontSize(11);
+			doc.setFont("helvetica", "bold");
+			doc.setTextColor(226, 232, 240);
+			doc.text("Open Equity Positions", 40, posY - 4);
+
+			doc.autoTable({
+				startY: posY,
+				head: [['Symbol', 'Qty', 'Avg Price', 'LTP', 'Unrealized P&L', 'Market Value (INR)']],
+				body: posRows,
+				theme: 'grid',
+				styles: { font: "helvetica", fontSize: 8, textColor: [200, 210, 220], lineColor: [30, 34, 40], lineWidth: 0.5 },
+				headStyles: { fillColor: [18, 20, 26], textColor: [100, 116, 139], fontStyle: 'bold', fontSize: 8 },
+				bodyStyles: { fillColor: [5, 6, 8] },
+				alternateRowStyles: { fillColor: [12, 14, 18] },
+				columnStyles: {
+					1: { halign: 'right' }, 2: { halign: 'right' },
+					3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }
+				},
+				willDrawPage: function(data) {
+					if (data.pageNumber > 1) paintBackground();
+				},
+				didParseCell: function(data) {
+					if (data.section !== 'body' || data.column.index !== 4) return;
+					var raw = data.cell.raw;
+					if (typeof raw === 'string' && raw.startsWith('+')) data.cell.styles.textColor = [16, 185, 129];
+					else if (typeof raw === 'string' && raw.startsWith('-')) data.cell.styles.textColor = [239, 68, 68];
+				},
+				didDrawPage: function() { footerText(); }
+			});
+			nextSectionY = doc.lastAutoTable.finalY + 24;
+		}
+
+		// ── MF Holdings table ─────────────────────────────────────────────────
+		if (hasMFHoldings) {
+			var mfRows = Object.keys(state.mfHoldings).map(function(fund) {
+				var h = state.mfHoldings[fund];
+				return [fund, (h.units || 0).toFixed(4), (h.avgNav || 0).toFixed(4), (h.invested || 0).toFixed(2)];
+			});
+
+			var mfY = nextSectionY;
+			if (mfY > PH - 80) {
+				doc.addPage();
+				paintBackground();
+				footerText();
+				mfY = 48;
+			}
+			doc.setFontSize(11);
+			doc.setFont("helvetica", "bold");
+			doc.setTextColor(226, 232, 240);
+			doc.text("Mutual Fund Holdings", 40, mfY - 4);
+
+			doc.autoTable({
+				startY: mfY,
+				head: [['Fund', 'Units', 'Avg NAV', 'Invested (INR)']],
+				body: mfRows,
+				theme: 'grid',
+				styles: { font: "helvetica", fontSize: 8, textColor: [200, 210, 220], lineColor: [30, 34, 40], lineWidth: 0.5 },
+				headStyles: { fillColor: [18, 20, 26], textColor: [100, 116, 139], fontStyle: 'bold', fontSize: 8 },
+				bodyStyles: { fillColor: [5, 6, 8] },
+				alternateRowStyles: { fillColor: [12, 14, 18] },
+				columnStyles: {
+					1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }
+				},
+				willDrawPage: function(data) {
+					if (data.pageNumber > 1) paintBackground();
+				},
+				didDrawPage: function() { footerText(); }
+			});
+		}
+
+		var filename = "DalalStreet_Statement_Day" + state.day + ".pdf";
+		doc.save(filename);
 		setTimeout(function() {
-			toast("Export", "Premium Statement PDF downloaded!", "success");
-		}, 500);
+			toast("Export", "Statement PDF downloaded!", "success");
+		}, 400);
+
 	} else {
-		toast("Export Error", "PDF generation library failed to load. Please check your internet connection.", "error");
+		// ── CSV fallback when jsPDF not loaded ────────────────────────────────
+		toast("Export", "PDF library unavailable — exporting CSV instead", "info");
+		var csv = buildCSV();
+		var blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+		var url  = URL.createObjectURL(blob);
+		var a    = document.createElement("a");
+		a.href     = url;
+		a.download = "DalalStreet_Statement_Day" + state.day + ".csv";
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+		setTimeout(function() { toast("Export", "CSV Statement downloaded!", "success"); }, 400);
 	}
 }
 
@@ -7912,8 +8235,8 @@ function playSound(type) {
 function toast(title, msg, type) {
 	type = type || "info";
 	var container = document.getElementById("toast-container");
-	// Bug #27 fix: cap toast count to prevent DOM bloat during fast simulation
-	if (container && container.children.length >= 10) {
+	// Cap visible toast count to prevent UI clutter during fast simulation
+	if (container && container.children.length >= 4) {
 		container.removeChild(container.firstChild);
 	}
 	var el = document.createElement("div");

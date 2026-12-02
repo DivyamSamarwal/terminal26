@@ -93,7 +93,7 @@ function updateAnalyticsLive() {
 		if (elAth) elAth.textContent = fmtPrice(stock, ath);
 		var elAtl = document.getElementById("an-atl");
 		if (elAtl) elAtl.textContent = fmtPrice(stock, atl);
-		var volRange = ((ath - atl) / atl * 100).toFixed(2) + "%";
+		var volRange = atl > 0 ? (((ath - atl) / atl * 100).toFixed(2) + "%") : "0.00%";
 		var elVolat = document.getElementById("an-volatility");
 		if (elVolat) elVolat.textContent = volRange;
 		var totalDays = Math.max(1, fullHistory.length / ticksPerDay);

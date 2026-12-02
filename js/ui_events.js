@@ -104,6 +104,13 @@ export function initUIEvents() {
         el_evt_bind_47.addEventListener('click', function() { closeOptionChain() });
     }
 
+    var el_option_chain_modal = document.getElementById('option-chain-modal');
+    if (el_option_chain_modal) {
+        el_option_chain_modal.addEventListener('click', function(event) {
+            if (event.target === el_option_chain_modal) closeOptionChain();
+        });
+    }
+
     var el_custom_studio_overlay = document.getElementById('custom-studio-overlay');
     if (el_custom_studio_overlay) {
         el_custom_studio_overlay.addEventListener('click', function(event) { if(event.target===el_custom_studio_overlay) closeCustomStudio(); });

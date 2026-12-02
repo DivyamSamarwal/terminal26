@@ -8,11 +8,12 @@
     </div>
                 <div class="wl-search-wrap">
                     <i class="fa-solid fa-magnifying-glass wl-search-icon"></i>
-                    <input type="text" id="wl-search-input" class="wl-search-input" placeholder="Search symbol, sector..." autocomplete="off">
+                    <input type="text" id="wl-search-input" class="wl-search-input" placeholder="Search symbol, sector... (/)" title="Search Watchlist [/]" autocomplete="off">
                     <i class="fa-solid fa-times wl-clear-icon" id="wl-clear-btn" style="display:none; cursor:pointer; position:absolute; right:10px; top:50%; transform:translateY(-50%); color:var(--text-dim);"></i>
                 </div>
                 <div class="wl-market-filters">
                     <button class="wl-mf-btn active" data-market="ALL">All</button>
+                    <button class="wl-mf-btn" data-market="HELD" title="Show only open positions">Held</button>
                     <button class="wl-mf-btn" data-market="INDEX">Index</button>
                     <button class="wl-mf-btn" data-market="BOND">Bond</button>
                     <button class="wl-mf-btn" data-market="NSE">NSE</button>
@@ -27,9 +28,9 @@
                     <button class="wl-mf-btn" data-market="HEATMAP" style="color:var(--orange);"><i class="fa-solid fa-border-all"></i> Heatmap</button>
                 </div>
                 <div class="wl-head">
-                    <span class="wl-h-sym">Symbol</span>
-                    <span class="wl-h-ltp">LTP</span>
-                    <span class="wl-h-chg">Chg%</span>
+                    <span class="wl-h-sym" data-sort="sym" style="cursor:pointer; user-select:none;" title="Sort by Symbol">Symbol</span>
+                    <span class="wl-h-ltp" data-sort="ltp" style="cursor:pointer; user-select:none;" title="Sort by Price">LTP</span>
+                    <span class="wl-h-chg" data-sort="chg" style="cursor:pointer; user-select:none;" title="Sort by % Change">Chg%</span>
                 </div>
                 <div class="wl-body" id="watchlist"></div>
             </aside>
@@ -248,6 +249,11 @@
                             <button class="preset" data-v="50">+50</button>
                             <button class="preset" data-v="100">+100</button>
                         </div>
+                        <div class="presets" style="margin-top: 4px;">
+                            <button class="preset qty-pct-btn" data-pct="25" title="25% of available cash">25%</button>
+                            <button class="preset qty-pct-btn" data-pct="50" title="50% of available cash">50%</button>
+                            <button class="preset qty-pct-btn" data-pct="100" title="Max affordable shares">MAX</button>
+                        </div>
                     </div>
                     <div class="order-meta">
                         <span>Req Margin</span><span class="mono" id="req-margin">₹ 0.00</span>
@@ -278,12 +284,12 @@
                     <div class="sl-hint"><i class="fa-solid fa-bell"></i> Auto square-off when SL/Target hit</div>
                     
                     <div class="order-actions">
-                        <button class="uiverse-btn btn-buy" id="btn-buy">
+                        <button class="uiverse-btn btn-buy" id="btn-buy" title="Buy [B]">
                             <div class="button-inner">
                                 <span><i class="fa-solid fa-arrow-up"></i> BUY</span>
                             </div>
                         </button>
-                        <button class="uiverse-btn btn-sell" id="btn-sell">
+                        <button class="uiverse-btn btn-sell" id="btn-sell" title="Sell / Short [S]">
                             <div class="button-inner">
                                 <span><i class="fa-solid fa-arrow-down"></i> SELL / SHORT</span>
                             </div>

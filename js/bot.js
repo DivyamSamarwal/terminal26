@@ -477,15 +477,16 @@ var BotManager = {
   			
   			// Charge server fee on stop
   			if (typeof state !== "undefined") {
-  				var daysActive = state.day - bot.startDay;
+  				var daysActive = Math.max(0, state.day - bot.startDay);
   				var currentTick = state.time;
-  				var ticksActive = currentTick - bot.startTime + (daysActive * 1440);
+  				var ticksActive = Math.max(0, currentTick - bot.startTime + (daysActive * 375));
   				var cost = Math.max(0, Math.floor(ticksActive * (1000 / 60)));
   				if (cost > 0) {
-  					state.margin -= cost;
+  					var billed = Math.min(Math.max(0, state.margin), cost);
+  					state.margin = Math.max(0, state.margin - billed);
   					var h = Math.floor(ticksActive / 60);
   					var m = ticksActive % 60;
-  					toast("Server Costs", "Billed ₹" + cost.toLocaleString("en-IN") + " for " + ticker + " bot (" + h + "h " + m + "m)", "warning");
+  					toast("Server Costs", "Billed ₹" + billed.toLocaleString("en-IN") + " for " + ticker + " bot (" + h + "h " + m + "m)", "warning");
   					if (typeof renderTopBar !== "undefined") renderTopBar();
   				}
   			}
@@ -617,7 +618,7 @@ var BotManager = {
 		
 		
 		// Update active stock UI dynamically
-		if (state.activeStock && this.activeBots[state.activeStock.ticker]) {
+		if (state.activeStock) {
 			this.updateUI(state.activeStock.ticker);
 		}
 

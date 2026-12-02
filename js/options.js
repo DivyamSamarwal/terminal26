@@ -1,7 +1,8 @@
 import { 
     state, toast, fmtCur, EXCHANGE_RATES, LOT_SIZES, pcg, updateOrderMargin, updateOptionMargin,
-    getDayFraction, stdNormCDF, stdNormPDF, renderOptionChain, getBidAsk, formatTime, fmtPrice, executeChainTrade
+    getDayFraction, renderOptionChain, getBidAsk, formatTime, fmtPrice, executeChainTrade
 } from './app.js';
+import { calcBlackScholesGreeks } from './math-utils.js';
 
 import { saveGame } from './storage.js';
 function getExpiryDays() {
@@ -61,48 +62,8 @@ function generateStrikes(stock) {
 }
 
 function calcGreeks(type, strike, ltp, days, baseIv) {
-	if (!ltp || ltp <= 0 || !strike || strike <= 0) {
-		return { price: 0, delta: 0, gamma: 0, theta: 0, vega: 0, sigma: baseIv || 0.25 };
-	}
 	if (days === undefined) days = getExpiryDays() - getDayFraction();
-	var T = Math.max(0.001, days) / 252.0; // Time in years
-	var r = 0.05; // 5% Risk-free rate
-	
-	var iv = baseIv || 0.25;
-	var moneyness = (strike - ltp) / ltp;
-	var skewModifier = -moneyness * (strike < ltp ? 0.6 : 0.3);
-	var sigma = Math.max(0.05, Math.min(2.0, iv + skewModifier));
-
-	var d1 =
-		(Math.log(ltp / strike) + (r + 0.5 * sigma * sigma) * T) /
-		(sigma * Math.sqrt(T));
-	var d2 = d1 - sigma * Math.sqrt(T);
-
-	var callPrice =
-		ltp * stdNormCDF(d1) - strike * Math.exp(-r * T) * stdNormCDF(d2);
-	var putPrice =
-		strike * Math.exp(-r * T) * stdNormCDF(-d2) - ltp * stdNormCDF(-d1);
-
-	var delta = type === "CALL" ? stdNormCDF(d1) : stdNormCDF(d1) - 1;
-	var gamma = stdNormPDF(d1) / (ltp * sigma * Math.sqrt(T));
-	var vega = (ltp * stdNormPDF(d1) * Math.sqrt(T)) / 100.0; // per 1% change
-
-	var thetaCall =
-		-(ltp * sigma * stdNormPDF(d1)) / (2 * Math.sqrt(T)) -
-		r * strike * Math.exp(-r * T) * stdNormCDF(d2);
-	var thetaPut =
-		-(ltp * sigma * stdNormPDF(d1)) / (2 * Math.sqrt(T)) +
-		r * strike * Math.exp(-r * T) * stdNormCDF(-d2);
-	var theta = type === "CALL" ? thetaCall / 252.0 : thetaPut / 252.0; // daily theta
-
-	var price = type === "CALL" ? callPrice : putPrice;
-
-	// Ensure it never drops below intrinsic value due to numerical instability
-	var intrinsic =
-		type === "CALL" ? Math.max(0, ltp - strike) : Math.max(0, strike - ltp);
-	price = Math.max(price, intrinsic);
-
-	return { price: price, delta: delta, gamma: gamma, theta: theta, vega: vega, sigma: sigma };
+	return calcBlackScholesGreeks(type, strike, ltp, days, baseIv);
 }
 
 function calcPremium(type, strike, ltp, days, baseIv) {

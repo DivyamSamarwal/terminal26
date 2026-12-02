@@ -34,6 +34,12 @@
                         <div class="fg">
                             <label style="display:flex; justify-content:space-between;">Principal Amount <span id="loan-max-eligibility" style="color:var(--orange); font-size:11px; text-transform:none;">Max: ₹ 0.00</span></label>
                             <input type="number" id="loan-amount" class="fc mono" placeholder="100,000" min="1000" step="1000">
+                            <div class="presets" style="margin-top: 6px;">
+                                <button type="button" class="preset amt-preset-btn" data-target="loan-amount" data-amt="25000">₹25K</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="loan-amount" data-amt="100000">₹1L</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="loan-amount" data-amt="500000">₹5L</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="loan-amount" data-max="loan">MAX</button>
+                            </div>
                         </div>
                         <div class="fg">
                             <label>Term (Days)</label>
@@ -113,6 +119,12 @@
                         <div class="fg">
                             <label style="display:flex; justify-content:space-between;">Deposit Amount <span id="fd-max-balance" style="color:var(--green); font-size:11px; text-transform:none;">Avail: ₹ 0.00</span></label>
                             <input type="number" id="fd-amount" class="fc mono" placeholder="100,000" min="1000" step="1000">
+                            <div class="presets" style="margin-top: 6px;">
+                                <button type="button" class="preset amt-preset-btn" data-target="fd-amount" data-amt="25000">₹25K</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="fd-amount" data-amt="100000">₹1L</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="fd-amount" data-amt="500000">₹5L</button>
+                                <button type="button" class="preset amt-preset-btn" data-target="fd-amount" data-max="cash">MAX</button>
+                            </div>
                         </div>
                         <div class="fg">
                             <label>Term (Days)</label>

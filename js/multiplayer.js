@@ -1,4 +1,5 @@
 import { toast, marketStocks, state, processEquityTrade, stockMap, calcPremium, processOptionTrade, LOT_SIZES, calcPortfolioValue, fmtCur } from './app.js';
+import { calcIpoAllotmentChance } from './math-utils.js';
 
 export let isMultiplayerHost = false;
 export let isMultiplayerClient = false;
@@ -1335,10 +1336,7 @@ function applyHostTickToClient(msg) {
                 // Bug E fix: Client local IPO resolution
                 if (localStatus[ipo.id] === 'OPEN' && ipo.status === 'LISTED') {
                     if (ipo.userBids && ipo.userBids.lots > 0) {
-                        let perLotChance = ipo.oversubscription <= 1
-                            ? 1.0
-                            : Math.max(0.15, Math.min(1.0, 1.0 / Math.sqrt(ipo.oversubscription)));
-                        let allotmentChance = 1.0 - Math.pow(1.0 - perLotChance, ipo.userBids.lots);
+                        let allotmentChance = calcIpoAllotmentChance(ipo.oversubscription, ipo.userBids.lots);
                         
                         if (Math.random() < allotmentChance) {
                             let qty = ipo.userBids.lots * ipo.lotSize;

@@ -185,3 +185,43 @@
 .tc-font-aa { font-size: 20px; font-weight: 600; color: var(--text-bright); line-height: 1; display: flex; align-items: center; justify-content: center; height: 28px; }
 .tc-font-label { font-size: 11px; color: var(--text-dim); }
 
+/* ========== UI/UX SMOOTHNESS & REFLOW ISOLATION ========== */
+.watchlist-panel,
+.order-panel,
+.table-area {
+    contain: layout style;
+}
+
+.wl-row .wl-ltp,
+.wl-row .wl-chg,
+.dtable td,
+.dtable th,
+.oc-table td,
+.oc-table th,
+#cash-balance,
+#market-time {
+    font-variant-numeric: tabular-nums;
+}
+
+.ctrl-btn,
+.wl-row,
+.btn-close-pos,
+.b-tab {
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.ctrl-btn:active,
+.btn-close-pos:active,
+.btn-buy:active,
+.btn-sell:active {
+    transform: scale(0.97);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+
