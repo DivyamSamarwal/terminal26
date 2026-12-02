@@ -67,6 +67,8 @@ let tcState = {
 
 
 function initTerminalCustomization() {
+    const fillToggle = document.getElementById('tc-chart-fill-toggle');
+    if (fillToggle) fillToggle.checked = tcState.chartFill !== false;
     renderGrid('tc-theme-grid', tcData.themes, (item) => `
         <div class="tc-option-card ${tcState.theme === item.id ? 'active' : ''}" onclick="tcSelect('theme', '${item.id}')">
             <i class="fa-solid ${item.icon} tc-card-icon"></i>
@@ -113,11 +115,14 @@ function tcUpdateLivePreviewBody() {
     // Theme
     const classes = Array.from(document.body.classList);
     for (let c of classes) {
-        if (c.startsWith('theme-') || c.startsWith('bg-')) {
+        if (c === 'light' || c.startsWith('theme-') || c.startsWith('bg-')) {
             document.body.classList.remove(c);
         }
     }
-    if (tcState.theme) document.body.classList.add('theme-' + tcState.theme);
+    if (tcState.theme) {
+        document.body.classList.add('theme-' + tcState.theme);
+        if (typeof state !== 'undefined') state.theme = tcState.theme;
+    }
     
     // Font
     const fontObj = tcData.fonts.find(f => f.id === tcState.font);
@@ -216,6 +221,7 @@ function tcReset() {
         theme: 'carbon',
         accent: '#00E5FF',
         chartColor: 'ocean',
+        chartFill: true,
         font: 'terminal',
         tickerAccent: '#FFB74D',
         usernameColor: '#00E676'

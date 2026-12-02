@@ -382,6 +382,10 @@ function renderMFChart(fundId) {
         state.mfHistory[fund.id] = [fund.baseNav];
     }
     var hist = state.mfHistory[fund.id];
+    if (state.day >= 1 && hist.length > state.day) {
+        hist = hist.slice(-state.day);
+        state.mfHistory[fund.id] = hist;
+    }
     
     var plotHist = hist.slice();
     var labels = [];

@@ -535,6 +535,7 @@ var BotManager = {
 
 	recordAnalytics: function(strategy, pnl) {
 		if (typeof state === "undefined") return;
+		if (typeof pnl !== "number" || !isFinite(pnl)) return;
 		state.botAnalytics = state.botAnalytics || {};
 		if (!state.botAnalytics[strategy]) {
 			state.botAnalytics[strategy] = { totalTrades: 0, winningTrades: 0, totalPnl: 0 };

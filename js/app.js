@@ -2157,11 +2157,13 @@ function applySettings() {
 		state.upcomingIPOs = [];
 		state.ipoApplications = {};
 		state.mfHoldings = {};
+		state.mfHistory = {};
 		state.sips = {};
 		state.slTargets = {};
 		state.pendingOrders = [];
 		state.tradeHistory = [];
 		state.botTradeHistory = [];
+		state.botAnalytics = {};
 		state.portfolioHistory = [{ day: 1, val: INITIAL_MARGIN }];
 		if (typeof BotManager !== "undefined" && BotManager.activeBots) {
 			BotManager.activeBots = {};
