@@ -1,6 +1,6 @@
 import { 
     state, marketStocks, stockMap, INDEX_CONSTITUENTS, 
-    toast, generatePreHistory, generateIndexPreHistory, buildPreOHLC, selectStock
+    toast, generatePreHistory, generateIndexPreHistory, buildPreOHLC, selectStock, setInitialMargin
 } from './app.js';
 
 function generateChecksum(str) {
@@ -14,12 +14,14 @@ function generateChecksum(str) {
 }
 
 var _saveDebounceTimer = null;
+var _isWiping = false;
 
 function saveGame() {
 	if (_saveDebounceTimer) {
 		clearTimeout(_saveDebounceTimer);
 		_saveDebounceTimer = null;
 	}
+	if (_isWiping) return;
 	try {
 		var stateCopy = Object.assign({}, state, {
 			activeStock: state.activeStock ? { ticker: state.activeStock.ticker } : null
@@ -54,6 +56,7 @@ function saveGame() {
 }
 
 function saveGameDebounced(delayMs) {
+	if (_isWiping) return;
 	if (_saveDebounceTimer) clearTimeout(_saveDebounceTimer);
 	_saveDebounceTimer = setTimeout(function() {
 		_saveDebounceTimer = null;
@@ -79,6 +82,7 @@ function loadGame() {
 		}
 		
 		Object.assign(state, data.state);
+		if (state.initialMargin > 0) setInitialMargin(state.initialMargin);
 		var activeTicker = state.activeStock ? state.activeStock.ticker : null;
 		
 		// 1. PreHistory passes
@@ -173,6 +177,11 @@ function loadGame() {
 
 function wipeGameData() {
 	if (confirm("Are you sure you want to permanently delete all game data? This cannot be undone!")) {
+		_isWiping = true;
+		if (_saveDebounceTimer) {
+			clearTimeout(_saveDebounceTimer);
+			_saveDebounceTimer = null;
+		}
 		try { localStorage.clear(); } catch(e) { console.error(e); }
 		location.reload();
 	}

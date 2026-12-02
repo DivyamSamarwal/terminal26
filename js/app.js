@@ -779,6 +779,7 @@ var state = {
 	day: 1,
 	time: START_TIME,
 	margin: INITIAL_MARGIN,
+	initialMargin: INITIAL_MARGIN,
 	positions: {},
 	optionsPositions: {},
 	tradeHistory: [],
@@ -2147,7 +2148,7 @@ function applySettings() {
 
 	if (cashChanged) {
 		// Reset everything
-		INITIAL_MARGIN = newCash;
+		setInitialMargin(newCash);
 		state.margin = newCash;
 		state.totalBrokerage = 0;
 		state.totalTaxesPaid = 0;
@@ -2161,6 +2162,7 @@ function applySettings() {
 		state.pendingOrders = [];
 		state.tradeHistory = [];
 		state.botTradeHistory = [];
+		state.portfolioHistory = [{ day: 1, val: INITIAL_MARGIN }];
 		if (typeof BotManager !== "undefined" && BotManager.activeBots) {
 			BotManager.activeBots = {};
 			if (state.activeStock && BotManager.updateUI) BotManager.updateUI(state.activeStock.ticker);
@@ -2897,8 +2899,9 @@ function tickMinute() {
 				var canExpand = stock.circuitTierIndex < CIRCUIT_TIERS.length - 1;
 				var nextTierIndex = canExpand ? stock.circuitTierIndex + 1 : stock.circuitTierIndex;
 				var limitMult = CIRCUIT_TIERS[nextTierIndex];
-				var upperCircuitTier = stock.base * (1 + limitMult);
-				var lowerCircuitTier = stock.base * (1 - limitMult);
+				var refPrice = stock.open || stock.base;
+				var upperCircuitTier = refPrice * (1 + limitMult);
+				var lowerCircuitTier = refPrice * (1 - limitMult);
 				
 				var theoreticalPrice = stock.ltp * (1 + stock.haltImbalance);
 				
@@ -4470,8 +4473,9 @@ function triggerNewsEvent() {
 			var isNoCircuit =
 				s.market === "CRYPTO" || s.market === "FX" || s.market === "BOND" || state.circuitLimits === false || (state.inventory && state.inventory.circuitOverrideDays > 0);
 			var limitMult = isNoCircuit ? 100.0 : CIRCUIT_TIERS[s.circuitTierIndex];
-			var upperCircuit = s.base * (1 + limitMult);
-			var lowerCircuit = s.base * (1 - limitMult);
+			var refPrice = s.open || s.base;
+			var upperCircuit = refPrice * (1 + limitMult);
+			var lowerCircuit = refPrice * (1 - limitMult);
 			
 			if (newPrice >= upperCircuit && s.ticker !== "DALAL") {
 				var actualMovePct = (upperCircuit - s.ltp) / s.ltp;
@@ -6219,7 +6223,11 @@ function setLimitPrice (price) {
 		orderTypeEl.value = "LIMIT";
 		limitPriceGroup.classList.remove("hidden");
 		var decimals =
-			state.activeStock && state.activeStock.currency === "JPY" ? 0 : 2;
+			state.activeStock && state.activeStock.currency === "JPY"
+				? 0
+				: state.activeStock && state.activeStock.ltp < 10
+					? 4
+					: 2;
 		limitPriceInput.value = price.toFixed(decimals);
 
 		limitPriceInput.style.transition = "background 0.3s";
@@ -8091,6 +8099,13 @@ function calcPortfolioValue() {
 	}
 	return v;
 }
+function setInitialMargin(val) {
+	if (typeof val === "number" && isFinite(val) && val > 0) {
+		INITIAL_MARGIN = val;
+		state.initialMargin = val;
+	}
+}
+
 function fmtPrice(stock, value) {
 	if (value === undefined || value === null || isNaN(value)) return value;
 	var fraction = stock && stock.ltp < 10 ? 4 : 2;
@@ -9590,7 +9605,7 @@ function downloadChart() {
 	toast("Screenshot Saved", "Chart exported to PNG", "success");
 };
 
-export { getFxRate, toggleMultiplayerView, EXCHANGE_RATES, INDEX_CONSTITUENTS, LOT_SIZES, buildPreOHLC, calcBollingerBands, calcEMA, calcMACD, calcPremium, calcRSI, calcSMA, closeOptionChain, executeOptionStrategy, fmtCur, fmtPrice, generateIPO, generateIndexPreHistory, generatePreHistory, generateStrikes, getDayFraction, getExpiryDays, isMarketOpen, marketStocks, openOptionChain, openSyndicateCrate, pcg, processEquityTrade, processOptionTrade, renderAll, renderChart, renderIPOs, renderSubChart, renderTopBar, selectStock, setChartLayout, showCrateReveal, state, stockMap, toast, toggleCustomizeView, updateOptionMargin, updateOrderMargin, subscribeIPO, executeChainTrade, previewOption, clearOptionPreview, setLimitPrice, closeEquityPosition, closeOptionPosition, cancelPendingOrder, forecloseLoan, breakFixedDeposit, buyProperty, payOffMortgage, sellProperty, stdNormCDF, stdNormPDF, renderOptionChain, getBidAsk, formatTime, calcVWAP, VIEW_LENGTHS, _applyChartData, calcPortfolioValue, candlestickPlugin, drawingPlugin, customTooltipHandler };
+export { getFxRate, toggleMultiplayerView, EXCHANGE_RATES, INDEX_CONSTITUENTS, LOT_SIZES, buildPreOHLC, calcBollingerBands, calcEMA, calcMACD, calcPremium, calcRSI, calcSMA, closeOptionChain, executeOptionStrategy, fmtCur, fmtPrice, generateIPO, generateIndexPreHistory, generatePreHistory, generateStrikes, getDayFraction, getExpiryDays, isMarketOpen, marketStocks, openOptionChain, openSyndicateCrate, pcg, processEquityTrade, processOptionTrade, renderAll, renderChart, renderIPOs, renderSubChart, renderTopBar, selectStock, setChartLayout, showCrateReveal, state, stockMap, toast, toggleCustomizeView, updateOptionMargin, updateOrderMargin, subscribeIPO, executeChainTrade, previewOption, clearOptionPreview, setLimitPrice, closeEquityPosition, closeOptionPosition, cancelPendingOrder, forecloseLoan, breakFixedDeposit, buyProperty, payOffMortgage, sellProperty, stdNormCDF, stdNormPDF, renderOptionChain, getBidAsk, formatTime, calcVWAP, VIEW_LENGTHS, _applyChartData, calcPortfolioValue, candlestickPlugin, drawingPlugin, customTooltipHandler, setInitialMargin };
 // Bug 2 fix: expose clock control so multiplayer.js can halt/resume the local interval
 window.setClientTime = function(day, time) { state.day = day; state.time = time; };
 window.renderAllFromClient = renderAll;

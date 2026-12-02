@@ -334,15 +334,29 @@ function renderEquityCurveChart() {
 	}
 	var labels = [];
 	var data = [];
-	if (state.portfolioHistory) {
-		state.portfolioHistory.forEach(function(p) {
+	if (state.portfolioHistory && state.portfolioHistory.length) {
+		// Keep only the latest monotonic run (cleans up pre-reset Day 6 -> Day 1 history)
+		var startIdx = 0;
+		for (var hi = state.portfolioHistory.length - 1; hi > 0; hi--) {
+			if (state.portfolioHistory[hi].day < state.portfolioHistory[hi - 1].day) {
+				startIdx = hi;
+				break;
+			}
+		}
+		var cleanHist = state.portfolioHistory.slice(startIdx).filter(function(p) {
+			return p && typeof p.val === "number" && isFinite(p.val) && Math.abs(p.val) < 1e15;
+		});
+		if (cleanHist.length !== state.portfolioHistory.length) {
+			state.portfolioHistory = cleanHist;
+		}
+		cleanHist.forEach(function(p) {
 			labels.push("Day " + p.day);
 			data.push(p.val);
 		});
 	}
-	// Add the live value
+	// Add the live value (calcPortfolioValue already includes state.margin)
 	labels.push("Live");
-	var liveVal = (typeof calcPortfolioValue === 'function') ? calcPortfolioValue() + state.margin : state.margin;
+	var liveVal = (typeof calcPortfolioValue === 'function') ? calcPortfolioValue() : state.margin;
 	data.push(liveVal);
 	var grad = ctx.createLinearGradient(0, 0, 0, 300);
 	grad.addColorStop(0, "rgba(76, 175, 80, 0.2)");
@@ -388,7 +402,17 @@ function renderEquityCurveChart() {
 				},
 				y: {
 					grid: { color: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)" },
-					ticks: { color: isLight ? "#666" : "#707888" }
+					ticks: {
+						color: isLight ? "#666" : "#707888",
+						callback: function(val) {
+							var abs = Math.abs(val);
+							var sign = val < 0 ? "-" : "";
+							if (abs >= 1e7) return sign + "₹" + (abs / 1e7).toFixed(2) + "Cr";
+							if (abs >= 1e5) return sign + "₹" + (abs / 1e5).toFixed(2) + "L";
+							if (abs >= 1e3) return sign + "₹" + (abs / 1e3).toFixed(1) + "K";
+							return sign + "₹" + abs.toFixed(0);
+						}
+					}
 				}
 			}
 		}
