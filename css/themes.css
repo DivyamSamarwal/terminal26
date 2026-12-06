@@ -279,6 +279,88 @@ body.theme-vaporwave {
     --radius: 0px;
 }
 
+/* --- LIGHT THEMES --- */
+
+/* 18. Daylight (Crisp Neutral Light) */
+body.theme-daylight {
+    --bg-0: #F4F6F9;
+    --bg-1: #FFFFFF;
+    --bg-2: #EEF2F6;
+    --bg-3: #E2E8F0;
+    --border: rgba(15, 23, 42, 0.1);
+    --border-light: rgba(15, 23, 42, 0.2);
+    --text: #334155;
+    --text-dim: #64748B;
+    --text-bright: #0F172A;
+    --glass-bg: rgba(255, 255, 255, 0.85);
+    --glass-border: rgba(15, 23, 42, 0.08);
+    --shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+
+/* 19. Paper (Warm Editorial Light) */
+body.theme-paper {
+    --bg-0: #F6F2E9;
+    --bg-1: #FFFDF8;
+    --bg-2: #EFE9DC;
+    --bg-3: #E3DBC9;
+    --border: rgba(45, 42, 36, 0.12);
+    --border-light: rgba(45, 42, 36, 0.22);
+    --text: #3D3830;
+    --text-dim: #756D60;
+    --text-bright: #1C1914;
+    --glass-bg: rgba(255, 253, 248, 0.88);
+    --glass-border: rgba(45, 42, 36, 0.1);
+    --shadow: 0 8px 24px rgba(45, 42, 36, 0.08);
+}
+
+/* 20. Alabaster (High-Contrast Minimalist Light) */
+body.theme-alabaster {
+    --bg-0: #FFFFFF;
+    --bg-1: #F8FAFC;
+    --bg-2: #F1F5F9;
+    --bg-3: #E2E8F0;
+    --border: #CBD5E1;
+    --border-light: #94A3B8;
+    --text: #1E293B;
+    --text-dim: #64748B;
+    --text-bright: #020617;
+    --glass-bg: rgba(248, 250, 252, 0.92);
+    --glass-border: #CBD5E1;
+    --shadow: 0 4px 16px rgba(2, 6, 23, 0.06);
+}
+
+/* 21. Mint (Soft Sage Light) */
+body.theme-mint {
+    --bg-0: #EDF7F2;
+    --bg-1: #F8FCFA;
+    --bg-2: #E2F1EA;
+    --bg-3: #CFE6DB;
+    --border: rgba(16, 60, 44, 0.12);
+    --border-light: rgba(16, 60, 44, 0.22);
+    --text: #1E3F33;
+    --text-dim: #52796B;
+    --text-bright: #0A241B;
+    --glass-bg: rgba(248, 252, 250, 0.86);
+    --glass-border: rgba(16, 60, 44, 0.1);
+    --shadow: 0 8px 26px rgba(10, 36, 27, 0.07);
+}
+
+/* 22. Sky (Cool Ice-Blue Light) */
+body.theme-sky {
+    --bg-0: #EDF4FB;
+    --bg-1: #F8FBFF;
+    --bg-2: #E2ECF8;
+    --bg-3: #CFE0F3;
+    --border: rgba(15, 45, 90, 0.12);
+    --border-light: rgba(15, 45, 90, 0.24);
+    --text: #1E3A5F;
+    --text-dim: #527196;
+    --text-bright: #0A1E3B;
+    --glass-bg: rgba(248, 251, 255, 0.86);
+    --glass-border: rgba(15, 45, 90, 0.1);
+    --shadow: 0 8px 26px rgba(10, 30, 59, 0.07);
+}
+
 
 /* --- 2. BACKGROUND PATTERNS --- */
 

@@ -96,19 +96,18 @@ function updateAnalyticsLive() {
 		var volRange = atl > 0 ? (((ath - atl) / atl * 100).toFixed(2) + "%") : "0.00%";
 		var elVolat = document.getElementById("an-volatility");
 		if (elVolat) elVolat.textContent = volRange;
-		var totalDays = Math.max(1, fullHistory.length / ticksPerDay);
-		var adv = stock.volume / totalDays;
+		var adv = stock.baseVolume || stock.volume || 0;
 		var elAdv = document.getElementById("an-adv");
 		if (elAdv) elAdv.textContent = formatLargeVolume(adv);
 	}
 	// Calculate Returns
-	var dayReturn = ((stock.ltp - stock.prevClose) / stock.prevClose) * 100;
+	var dayReturn = (stock.prevClose > 0) ? ((stock.ltp - stock.prevClose) / stock.prevClose) * 100 : 0;
 	var weekIndex = Math.max(0, fullHistory.length - 5 * ticksPerDay);
 	var weekPrice = fullHistory[weekIndex] || stock.base;
-	var weekReturn = ((stock.ltp - weekPrice) / weekPrice) * 100;
+	var weekReturn = (weekPrice > 0) ? ((stock.ltp - weekPrice) / weekPrice) * 100 : 0;
 	var monthIndex = Math.max(0, fullHistory.length - 22 * ticksPerDay);
 	var monthPrice = fullHistory[monthIndex] || stock.base;
-	var monthReturn = ((stock.ltp - monthPrice) / monthPrice) * 100;
+	var monthReturn = (monthPrice > 0) ? ((stock.ltp - monthPrice) / monthPrice) * 100 : 0;
 	// Helper to colorize text
 	var setReturn = function (id, val) {
 		var el = document.getElementById(id);
@@ -174,8 +173,16 @@ function updateAnalyticsLive() {
 	// 5. Update Portfolio Equity Curve
 	if (equityCurveChartInstance && typeof calcPortfolioValue === 'function') {
 		var eqDataset = equityCurveChartInstance.data.datasets[0];
-		var liveVal = calcPortfolioValue() + state.margin;
+		var liveVal = calcPortfolioValue();
 		eqDataset.data[eqDataset.data.length - 1] = liveVal;
+		var startVal = eqDataset.data.length > 0 ? eqDataset.data[0] : liveVal;
+		var isProfit = liveVal >= startVal;
+		eqDataset.borderColor = isProfit ? "rgba(0, 200, 83, 1)" : "rgba(255, 23, 68, 1)";
+		var eqCtx = equityCurveChartInstance.ctx;
+		var eqGrad = eqCtx.createLinearGradient(0, 0, 0, 300);
+		eqGrad.addColorStop(0, isProfit ? "rgba(0, 200, 83, 0.22)" : "rgba(255, 23, 68, 0.22)");
+		eqGrad.addColorStop(1, isProfit ? "rgba(0, 200, 83, 0.0)" : "rgba(255, 23, 68, 0.0)");
+		eqDataset.backgroundColor = eqGrad;
 		equityCurveChartInstance.update("none");
 	}
 }
@@ -183,7 +190,7 @@ function renderAnalyticsChart(stock, stockHistory) {
 	var canvas = document.getElementById("analytics-chart");
 	if (!canvas) return;
 	var ctx = canvas.getContext("2d");
-	var isLight = state.theme === "light";
+	var isLight = document.body.classList.contains("light") || state.theme === "light";
 	var benchmarkTicker = getBenchmarkIndex(stock.currency);
 	var indexStock =
 		marketStocks.find(function(s) { return s.ticker === benchmarkTicker; }) || marketStocks[0];
@@ -328,7 +335,7 @@ function renderEquityCurveChart() {
 	var canvas = document.getElementById("equity-curve-chart");
 	if (!canvas) return;
 	var ctx = canvas.getContext("2d");
-	var isLight = state.theme === "light";
+	var isLight = document.body.classList.contains("light") || state.theme === "light";
 	if (equityCurveChartInstance) {
 		equityCurveChartInstance.destroy();
 	}
@@ -349,8 +356,11 @@ function renderEquityCurveChart() {
 		if (cleanHist.length !== state.portfolioHistory.length) {
 			state.portfolioHistory = cleanHist;
 		}
-		cleanHist.forEach(function(p) {
-			labels.push("Day " + p.day);
+		cleanHist.forEach(function(p, i) {
+			var lbl = (i === 0 && cleanHist.length > 1 && cleanHist[1].day === p.day)
+				? "Start"
+				: "Day " + p.day;
+			labels.push(lbl);
 			data.push(p.val);
 		});
 	}
@@ -358,9 +368,12 @@ function renderEquityCurveChart() {
 	labels.push("Live");
 	var liveVal = (typeof calcPortfolioValue === 'function') ? calcPortfolioValue() : state.margin;
 	data.push(liveVal);
+	var startVal = data.length > 0 ? data[0] : liveVal;
+	var isProfit = liveVal >= startVal;
+	var lineColor = isProfit ? "rgba(0, 200, 83, 1)" : "rgba(255, 23, 68, 1)";
 	var grad = ctx.createLinearGradient(0, 0, 0, 300);
-	grad.addColorStop(0, "rgba(76, 175, 80, 0.2)");
-	grad.addColorStop(1, "rgba(76, 175, 80, 0.0)");
+	grad.addColorStop(0, isProfit ? "rgba(0, 200, 83, 0.22)" : "rgba(255, 23, 68, 0.22)");
+	grad.addColorStop(1, isProfit ? "rgba(0, 200, 83, 0.0)" : "rgba(255, 23, 68, 0.0)");
 	equityCurveChartInstance = new Chart(ctx, {
 		type: "line",
 		data: {
@@ -369,10 +382,10 @@ function renderEquityCurveChart() {
 				{
 					label: "Portfolio Value (₹)",
 					data: data,
-					borderColor: "rgba(76, 175, 80, 1)",
+					borderColor: lineColor,
 					backgroundColor: grad,
 					borderWidth: 2,
-					pointRadius: 0,
+					pointRadius: data.length <= 10 ? 3 : 0,
 					pointHoverRadius: 6,
 					fill: true,
 					tension: 0.2,
@@ -398,12 +411,13 @@ function renderEquityCurveChart() {
 			scales: {
 				x: {
 					grid: { display: false },
-					ticks: { color: isLight ? "#666" : "#707888", maxTicksLimit: 10 }
+					ticks: { color: isLight ? "#475569" : "#707888", maxTicksLimit: 10 }
 				},
 				y: {
-					grid: { color: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)" },
+					grace: "5%",
+					grid: { color: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.05)" },
 					ticks: {
-						color: isLight ? "#666" : "#707888",
+						color: isLight ? "#475569" : "#707888",
 						callback: function(val) {
 							var abs = Math.abs(val);
 							var sign = val < 0 ? "-" : "";

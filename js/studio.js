@@ -785,7 +785,7 @@ function renderEquityCurve(equity, capital) {
     var isProfit = data[data.length - 1] >= capital;
     var color = isProfit ? "#00e676" : "#ff4b4b";
 
-    var isLight = (typeof state !== "undefined") && (state.theme === "light" || state.theme === "sepia");
+    var isLight = document.body.classList.contains("light") || ((typeof state !== "undefined") && (state.theme === "light" || state.theme === "sepia"));
     var gridColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.05)";
     
     // Canvas doesn't reliably parse CSS vars directly for text colors in all browsers, 

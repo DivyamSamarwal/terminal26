@@ -21,7 +21,12 @@ const tcData = {
         { id: 'rose', name: 'Rose', icon: 'fa-chart-simple' },
         { id: 'sand', name: 'Sand', icon: 'fa-chart-simple' },
         { id: 'singularity', name: 'Singularity', icon: 'fa-chart-simple' },
-        { id: 'vaporwave', name: 'Vaporwave', icon: 'fa-chart-simple' }
+        { id: 'vaporwave', name: 'Vaporwave', icon: 'fa-chart-simple' },
+        { id: 'daylight', name: 'Daylight', icon: 'fa-sun', isLight: true },
+        { id: 'paper', name: 'Paper', icon: 'fa-sun', isLight: true },
+        { id: 'alabaster', name: 'Alabaster', icon: 'fa-sun', isLight: true },
+        { id: 'mint', name: 'Mint', icon: 'fa-sun', isLight: true },
+        { id: 'sky', name: 'Sky', icon: 'fa-sun', isLight: true }
     ],
     accents: [
         '#00E5FF', '#FFB74D', '#00E676', '#FF9900', '#CC7A00', '#00CCFF', '#0099CC', '#FF3333',
@@ -121,6 +126,10 @@ function tcUpdateLivePreviewBody() {
     }
     if (tcState.theme) {
         document.body.classList.add('theme-' + tcState.theme);
+        const themeObj = tcData.themes.find(t => t.id === tcState.theme);
+        if (themeObj && themeObj.isLight) {
+            document.body.classList.add('light');
+        }
         if (typeof state !== 'undefined') state.theme = tcState.theme;
     }
     
@@ -161,12 +170,15 @@ function tcUpdateLivePreviewBody() {
     document.body.style.setProperty('--username-color', tcState.usernameColor);
     
     const chartColorObj = tcData.chartColors.find(c => c.id === tcState.chartColor) || tcData.chartColors[0];
-    document.body.style.setProperty('--green', chartColorObj.up);
-    document.body.style.setProperty('--green-dim', hexToRgba(chartColorObj.up, 0.15));
-    document.body.style.setProperty('--green-hover', adjustBrightness(chartColorObj.up, 20));
-    document.body.style.setProperty('--red', chartColorObj.down);
-    document.body.style.setProperty('--red-dim', hexToRgba(chartColorObj.down, 0.15));
-    document.body.style.setProperty('--red-hover', adjustBrightness(chartColorObj.down, 20));
+    const isLightActive = tcData.themes.some(t => t.id === tcState.theme && t.isLight);
+    const upColor = (isLightActive && chartColorObj.id === 'mono') ? '#0F172A' : chartColorObj.up;
+    const downColor = (isLightActive && chartColorObj.id === 'mono') ? '#64748B' : chartColorObj.down;
+    document.body.style.setProperty('--green', upColor);
+    document.body.style.setProperty('--green-dim', hexToRgba(upColor, 0.15));
+    document.body.style.setProperty('--green-hover', adjustBrightness(upColor, 20));
+    document.body.style.setProperty('--red', downColor);
+    document.body.style.setProperty('--red-dim', hexToRgba(downColor, 0.15));
+    document.body.style.setProperty('--red-hover', adjustBrightness(downColor, 20));
 }
 
 function tcSelect(type, value) {

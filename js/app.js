@@ -1122,7 +1122,7 @@ var drawingPlugin = {
 		var ticker = chart._panelTicker || (state.activeStock ? state.activeStock.ticker : null);
 		if (!ticker) return;
 		var drawings = state.activeDrawings[ticker] || [];
-		var isLight = state.theme === 'light' || state.theme === 'sepia';
+		var isLight = document.body.classList.contains('light') || state.theme === 'light' || state.theme === 'sepia';
 		var chartArea = chart.chartArea;
 		if (!chartArea) return;
 		var dataLen = (chart.data.datasets[0] && chart.data.datasets[0].data.length) || 0;
@@ -1338,7 +1338,7 @@ var candlestickPlugin = {
 		if (!xScale || !yScale) return;
 		var ohlc = chart._ohlc;
 		var volumes = chart._volumes;
-		var isLight = state.theme === "light" || state.theme === "sepia";
+		var isLight = document.body.classList.contains("light") || state.theme === "light" || state.theme === "sepia";
 		var chartArea = chart.chartArea;
 		if (!chartArea) return;
 
@@ -2301,7 +2301,7 @@ function applyTheme(themeName) {
 
 	// Update Studio Backtest Chart colors if it exists
 	if (typeof btChartInstance !== "undefined" && btChartInstance) {
-		var isLight = (themeName === "light" || themeName === "sepia");
+		var isLight = document.body.classList.contains("light") || (themeName === "light" || themeName === "sepia");
 		var gridColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.05)";
 		var textColor = getComputedStyle(document.body).getPropertyValue("--text-dim").trim() || (isLight ? "#666" : "#888");
 		if (btChartInstance.options && btChartInstance.options.scales && btChartInstance.options.scales.y) {
@@ -5095,14 +5095,6 @@ function processEquityTrade(stock, side, qty, price, isBot) {
 
 	state.margin = nextMargin - brokerage;
 	state.totalBrokerage = (state.totalBrokerage || 0) + brokerage;
-
-	var dalalStock = marketStocks.find(function (s) {
-		return s.ticker === "DALAL";
-	});
-	if (dalalStock) {
-		var priceIncrease = brokerage / dalalStock.shares;
-		dalalStock.ltp = parseFloat((dalalStock.ltp + priceIncrease).toFixed(4));
-	}
 
 	if (pnlRealized > 0) {
 		var tax = pnlRealized * 0.15;
@@ -8603,14 +8595,6 @@ function openFixedDeposit() {
 	var rate = getFdInterestRate(days);
 	var interest = ((amt * (rate / 100)) / 365) * days;
 
-	var dalalStock = marketStocks.find(function (s) {
-		return s.ticker === "DALAL";
-	});
-	if (dalalStock) {
-		var equityIncrease = amt * 0.01; // Bank generates 1% equity value from the deposit
-		var priceIncrease = equityIncrease / dalalStock.shares;
-		dalalStock.ltp = parseFloat((dalalStock.ltp + priceIncrease).toFixed(4));
-	}
 	var fd = {
 		id: state.nextFdId++,
 		principal: amt,
@@ -8652,16 +8636,6 @@ function breakFixedDeposit(id) {
 	var penalty = (fd.principal + accruedInterest) * 0.02;
 	var refund = fd.principal + accruedInterest - penalty;
 	state.margin += refund;
-
-	var dalalStock = marketStocks.find(function (s) {
-		return s.ticker === "DALAL";
-	});
-	if (dalalStock) {
-		// Bank profits off the penalty! Increases Dalal Stock!
-		var equityIncrease = penalty; 
-		var priceIncrease = equityIncrease / dalalStock.shares;
-		dalalStock.ltp = parseFloat((dalalStock.ltp + priceIncrease).toFixed(4));
-	}
 
 	toast(
 		"FD Broken Early",
@@ -9595,7 +9569,7 @@ function downloadChart() {
 	tempCanvas.width = canvas.width;
 	tempCanvas.height = canvas.height;
 	var ctx = tempCanvas.getContext("2d");
-	ctx.fillStyle = state.theme === 'light' ? "#ffffff" : "#111111";
+	ctx.fillStyle = (document.body.classList.contains('light') || state.theme === 'light') ? "#ffffff" : "#111111";
 	ctx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
 	ctx.drawImage(canvas, 0, 0);
 	

@@ -13,12 +13,16 @@ var subChartInstance = null;
 
 var multiChartInstances = []; // For 2x/4x multi-chart panels
 
+function isLightTheme() {
+	return (typeof document !== 'undefined' && document.body.classList.contains('light')) || state.theme === 'light' || state.theme === 'sepia';
+}
+
 function renderSubChart(stock, prices) {
 	if (!prices || prices.length < 2) return;
 	var container = document.getElementById('sub-chart-container');
 	var canvas = document.getElementById('sub-chart');
 	if (!canvas) return;
-	var isLight = state.theme === 'light' || state.theme === 'sepia';
+	var isLight = isLightTheme();
 	var gridColor = isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.05)';
 	var tickColor = isLight ? '#666' : '#707888';
 	var label = document.getElementById('sub-chart-label');
@@ -478,7 +482,7 @@ function setChartLayout(layout) {
 
 function buildPanelChart(canvas, panelState) {
 	var ctx = canvas.getContext('2d');
-	var isLight = state.theme === 'light' || state.theme === 'sepia';
+	var isLight = isLightTheme();
 	var chart = new Chart(ctx, {
 		type: 'line',
 		plugins: [drawingPlugin],
@@ -519,7 +523,7 @@ function updatePanelChart(chart, panelState, skipUpdate) {
 	// Tag chart with ticker for drawingPlugin
 	chart._panelTicker = panelState.ticker;
 
-	var isLight = state.theme === 'light' || state.theme === 'sepia';
+	var isLight = isLightTheme();
 	var viewLen = panelState.viewLen || 375;
 	var hist = stock.history || [];
 	var slice;
@@ -756,7 +760,7 @@ function setIntervalDropdown(val, text) {
 function renderChart(stock) {
 	var canvas = document.getElementById("main-chart");
 	var ctx = canvas.getContext("2d");
-	var isLight = state.theme === "light" || state.theme === "sepia";
+	var isLight = isLightTheme();
 	var fontMap = { outfit: "Outfit", inter: "Inter", "roboto-mono": "Roboto Mono", "space-grotesk": "Space Grotesk", playfair: "Playfair Display", poppins: "Poppins", "ibm-plex": "IBM Plex Sans", jetbrains: "JetBrains Mono" };
 	var currentFont = fontMap[state.font] || "Outfit";
 	var needsLog = state.chartScale === "log";
@@ -936,7 +940,7 @@ function renderChart(stock) {
 					display: true,
 					grid: {
 						drawBorder: false,
-						color: "rgba(255,255,255,0.03)",
+						color: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.03)",
 						drawTicks: false,
 					},
 					ticks: { display: false },
@@ -947,10 +951,11 @@ function renderChart(stock) {
 					position: "right",
 					grid: {
 						drawBorder: false,
-						color: "rgba(255,255,255,0.015)",
+						color: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.015)",
 						lineWidth: 1,
 					},
 					ticks: {
+						color: isLight ? "#475569" : "#707888",
 						font: { family: currentFont, size: 10 },
 						padding: 10,
 						maxTicksLimit: needsLog ? 8 : 12,
