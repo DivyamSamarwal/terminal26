@@ -29,6 +29,7 @@ function BotInstance(ticker, config) {
 BotInstance.prototype.tick = function() {
 	var stock = stockMap[this.ticker];
 	if (!stock) return;
+	if (!isMarketOpen(stock, state.time)) return;
 	if (stock.haltUntil) return; // Completely frozen during halts
 	
 	var ltp = stock.ltp;
@@ -232,12 +233,16 @@ BotInstance.prototype.tick = function() {
 					signal = result;
 				} else if (result && typeof result === "object") {
 					if (result.signal) signal = result.signal;
-					if (result.sl) this.slPrice = parseFloat(result.sl);
-					if (result.tp) this.tpPrice = parseFloat(result.tp);
-					if (result.slPct) this.slPct = parseFloat(result.slPct);
-					if (result.tpPct) this.tpPct = parseFloat(result.tpPct);
-					if (result.sl && signal) this._customSL = parseFloat(result.sl);
-					if (result.tp && signal) this._customTP = parseFloat(result.tp);
+					var parsedSl = parseFloat(result.sl);
+					var parsedTp = parseFloat(result.tp);
+					var parsedSlPct = parseFloat(result.slPct);
+					var parsedTpPct = parseFloat(result.tpPct);
+					if (isFinite(parsedSl) && parsedSl > 0) this.slPrice = parsedSl;
+					if (isFinite(parsedTp) && parsedTp > 0) this.tpPrice = parsedTp;
+					if (isFinite(parsedSlPct) && parsedSlPct > 0) this.slPct = parsedSlPct;
+					if (isFinite(parsedTpPct) && parsedTpPct > 0) this.tpPct = parsedTpPct;
+					if (isFinite(parsedSl) && parsedSl > 0 && signal) this._customSL = parsedSl;
+					if (isFinite(parsedTp) && parsedTp > 0 && signal) this._customTP = parsedTp;
 				}
 				
 				// Validate direction constraints
@@ -379,10 +384,17 @@ BotInstance.prototype.tick = function() {
 			if (stock.circuitHit === "UC" && (side === "BUY" || side === "COVER")) return;
 			if (stock.circuitHit === "LC" && (side === "SELL" || side === "SHORT")) return;
 
-			var maxQty = Math.floor(riskAmount / ltpINR);
+			var brokMult = (state.inventory && state.inventory.brokerageFreeDays > 0) ? 1 : 1.001;
+			var MAX_EQUITY_QTY = 1000000;
+			var curPos = state.positions[this.ticker];
+			var curQty = curPos ? curPos.qty : 0;
+			var maxAllowedAdd = signal === "LONG"
+				? Math.max(0, MAX_EQUITY_QTY - (curQty > 0 ? curQty : 0))
+				: Math.max(0, MAX_EQUITY_QTY - (curQty < 0 ? Math.abs(curQty) : 0));
+			var maxQty = Math.floor(riskAmount / (ltpINR * brokMult));
 			if (maxQty > 0) {
 				avail = stock.available_liquidity || 0;
-				fillQty = Math.min(maxQty, avail);
+				fillQty = Math.min(maxQty, avail, maxAllowedAdd);
 				
 				if (fillQty > 0) {
 					if (processEquityTrade(stock, side, fillQty, ltp, true)) {
@@ -418,10 +430,18 @@ BotInstance.prototype.tick = function() {
 			var lotSize = LOT_SIZES[this.ticker] || 100;
 			var lotCostINR = (premium * lotSize) * fxRate;
 			
-			var lots = lotCostINR > 0 ? Math.floor(riskAmount / lotCostINR) : 0;
-			if (lots === 0 && riskAmount > 0 && state.margin >= lotCostINR) {
+			var brokMultOpt = (state.inventory && state.inventory.brokerageFreeDays > 0) ? 1 : 1.001;
+			var MAX_OPTION_LOTS = 10000;
+			var optPosKeyCheck = stock.ticker + "_" + optType + "_" + strike + "_" + expiryType;
+			var existingOptPos = state.optionsPositions[optPosKeyCheck];
+			var existingLots = existingOptPos ? Math.max(0, existingOptPos.lots) : 0;
+			var maxAllowedLots = Math.max(0, MAX_OPTION_LOTS - existingLots);
+			var effectiveLotCostINR = lotCostINR * brokMultOpt;
+			var lots = effectiveLotCostINR > 0 ? Math.floor(riskAmount / effectiveLotCostINR) : 0;
+			if (lots === 0 && riskAmount > 0 && state.margin >= effectiveLotCostINR && maxAllowedLots > 0) {
 				lots = 1;
 			}
+			lots = Math.min(lots, maxAllowedLots);
 			if (lots > 0) {
 				if (processOptionTrade(stock, "BUY", optType, strike, expiryType, lots, lotSize, fxRate, true, undefined, botDaysToExpiry)) {
 					this.qty = lots * lotSize;
@@ -643,7 +663,7 @@ var BotManager = {
 				var winRate = stat.totalTrades > 0 ? Math.round((stat.winningTrades / stat.totalTrades) * 100) : 0;
 				var pnlColor = stat.totalPnl >= 0 ? "var(--green)" : "var(--red)";
 				var pnlSign = stat.totalPnl >= 0 ? "+" : "";
-				statsHtml += "<div style='display:inline-block; margin-right:15px; padding:5px; background:rgba(255,255,255,0.05); border-radius:4px;'><span style='color:var(--accent); font-weight:bold;'>" + strat + ":</span> <span style='font-size:11px'>Win: " + winRate + "% | P&L: <span style='color:" + pnlColor + "'>" + pnlSign + "₹" + stat.totalPnl.toLocaleString("en-IN", {maximumFractionDigits:0}) + "</span></span></div>";
+				statsHtml += "<div style='display:inline-block; margin-right:15px; padding:5px; background:var(--bg-2); border-radius:4px;'><span style='color:var(--accent); font-weight:bold;'>" + strat + ":</span> <span style='font-size:11px'>Win: " + winRate + "% | P&L: <span style='color:" + pnlColor + "'>" + pnlSign + "₹" + stat.totalPnl.toLocaleString("en-IN", {maximumFractionDigits:0}) + "</span></span></div>";
 			}
 			html += "<tr><td colspan='9' style='text-align:left; padding:8px; border-bottom:1px solid var(--border);'>" + statsHtml + "</td></tr>";
 		}

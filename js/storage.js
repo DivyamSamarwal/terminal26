@@ -32,6 +32,7 @@ function saveGame() {
 				return {
 					ticker: s.ticker,
 					ltp: s.ltp,
+					base: s.base,
 					history: Array.isArray(s.history) ? s.history.slice(-300) : [],
 					volumeHistory: Array.isArray(s.volumeHistory) ? s.volumeHistory.slice(-300) : [],
 					ohlcHistory: Array.isArray(s.ohlcHistory) ? s.ohlcHistory.slice(-300) : [],
@@ -85,16 +86,10 @@ function loadGame() {
 		if (state.initialMargin > 0) setInitialMargin(state.initialMargin);
 		var activeTicker = state.activeStock ? state.activeStock.ticker : null;
 		
-		// 1. PreHistory passes
-		marketStocks.forEach(function (s) {
-			if (!INDEX_CONSTITUENTS[s.ticker]) {
-				s.preHistory = generatePreHistory(s, 66);
-			}
-		});
-		marketStocks.forEach(function (s) {
-			if (INDEX_CONSTITUENTS[s.ticker]) {
-				s.preHistory = generateIndexPreHistory(s, INDEX_CONSTITUENTS[s.ticker]);
-			}
+		// 1. Restore saved stock state BEFORE generating preHistory so preHistory anchors to the saved price
+		var savedByTicker = {};
+		(data.marketStocks || []).forEach(function(ds) {
+			savedByTicker[ds.ticker] = ds;
 		});
 
 		// 1.5 Restore listed IPOs into marketStocks
@@ -144,10 +139,9 @@ function loadGame() {
 			});
 		}
 
-		// 2. Restore dynamic state
+		// 2. Restore dynamic state first, then generate aligned preHistory & preOHLC
 		marketStocks.forEach(function (s) {
-			s.preOHLC = buildPreOHLC(s, state.candlePeriod);
-			var savedStock = data.marketStocks.find(function(ds) { return ds.ticker === s.ticker; });
+			var savedStock = savedByTicker[s.ticker];
 			if (savedStock) {
 				s.ltp = savedStock.ltp;
 				s.history = savedStock.history || [s.ltp];
@@ -156,10 +150,33 @@ function loadGame() {
 				s.currentCandle = savedStock.currentCandle || null;
 				s.open = savedStock.open || s.ltp;
 				s.prevClose = savedStock.prevClose || s.ltp;
+				s.base = savedStock.base || s.open || s.ltp;
 				s._prevTick = savedStock._prevTick || s.ltp;
 				s.volume = savedStock.volume || 0;
 				s.circuitHit = savedStock.circuitHit || null;
 			}
+		});
+
+		// Anchor preHistory to the start of the restored session (s.history[0] / s.prevClose)
+		marketStocks.forEach(function (s) {
+			if (!INDEX_CONSTITUENTS[s.ticker]) {
+				var savedLtp = s.ltp;
+				var anchorPrice = (s.history && s.history.length > 0 && s.history[0] > 0)
+					? s.history[0]
+					: (s.prevClose || s.open || s.ltp);
+				s.ltp = anchorPrice;
+				s.preHistory = generatePreHistory(s, 66);
+				if (s.preHistory.length > 0) {
+					s.preHistory[s.preHistory.length - 1] = anchorPrice;
+				}
+				s.ltp = savedLtp;
+			}
+		});
+		marketStocks.forEach(function (s) {
+			if (INDEX_CONSTITUENTS[s.ticker]) {
+				s.preHistory = generateIndexPreHistory(s, INDEX_CONSTITUENTS[s.ticker]);
+			}
+			s.preOHLC = buildPreOHLC(s, state.candlePeriod);
 		});
 		
 		if (activeTicker && stockMap[activeTicker]) {

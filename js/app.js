@@ -4926,6 +4926,17 @@ function executeTrade(side) {
 }
 
 function processEquityTrade(stock, side, qty, price, isBot) {
+	var MAX_EQUITY_QTY = 1000000;
+	var existingPos = state.positions[stock.ticker];
+	var existingQty = existingPos ? existingPos.qty : 0;
+	if (side === "BUY" && existingQty >= 0 && existingQty + qty > MAX_EQUITY_QTY) {
+		if (!isBot) toast("Error", "Position Limit Exceeded (Max 1M shares)", "error");
+		return false;
+	}
+	if (side === "SELL" && existingQty <= 0 && Math.abs(existingQty) + qty > MAX_EQUITY_QTY) {
+		if (!isBot) toast("Error", "Position Limit Exceeded (Max 1M shares)", "error");
+		return false;
+	}
 	var fxRate = EXCHANGE_RATES[stock.currency] || 1; // INR per 1 unit of stock's currency
 	var cost = price * qty; // in native currency
 	var costINR = cost * fxRate; // in INR

@@ -109,6 +109,13 @@ function processOptionTrade(stock, side, optType, strike, expiryType, lots, lotS
 	} else if (side === "SELL" && pos.lots > 0) {
 		lots = Math.min(lots, pos.lots);
 	}
+	var MAX_OPTION_LOTS = 10000;
+	var isIncreasingLong = (side === "BUY" && pos.lots >= 0);
+	var isIncreasingShort = (side === "SELL" && pos.lots <= 0);
+	if ((isIncreasingLong || isIncreasingShort) && (Math.abs(pos.lots) + lots > MAX_OPTION_LOTS)) {
+		if (!isBot) toast("Error", "Position Limit Exceeded (Max 10K lots)", "error");
+		return false;
+	}
 	totalQty = lots * lotSize;
 
 	var remainingDays = Math.max(0.01, pos.daysToExpiry - getDayFraction());
