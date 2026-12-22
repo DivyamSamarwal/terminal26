@@ -105,20 +105,22 @@ tradingterminal/
 ├── studio.html             # The standalone Algorithmic Bot IDE window
 ├── server.js               # Node.js static server for local development
 ├── start.bat               # One-click Windows launch script
-├── vercel.json             # Vercel deployment config (headers, rewrites, CSP)
-├── README.md               # Documentation
 ├── eslint.config.mjs       # Strict linting rules for the codebase
 ├── package.json            # Node/NPM dependencies & dev scripts
 ├── css/
-│   └── styles.css          # Core design system, glassmorphism, responsive layout
+│   ├── customization.css   # Terminal customization modal & UI polish styles
+│   ├── styles.css          # Core design system, glassmorphism, responsive layout
+│   └── themes.css          # 22 dark & light theme palettes + background patterns
 ├── components/             # Reusable UI view templates (view-terminal, view-multiplayer, etc.)
 ├── tests/
-│   └── indicators.test.js  # Unit tests — imports directly from js/math-utils.js
+│   ├── indicators.test.js  # Unit tests — indicators, math, formatting, XSS escaping
+│   └── trading.test.js     # Unit tests — time parsing, CSV escaping, IPO & Greeks
 └── js/
+    ├── analytics.js        # Portfolio Equity Curve, Relative Performance & stock analytics
     ├── app.js              # Core initialization, rendering loop, and state management engine
     ├── bot.js              # Algorithmic Bot execution sandbox & API interfaces
     ├── charts.js           # Canvas/SVG charting (Candlesticks, RSI, MACD, VWAP, Bollinger Bands)
-    ├── customization.js    # Themes (Dark, Cyberpunk, Light, Sepia), font selectors, UI preferences
+    ├── customization.js    # 22 themes (17 dark + 5 light), accents, chart colors, & 12 fonts
     ├── data.js             # Asset definitions, sector base volumes, fundamental constants
     ├── investments.js      # Mutual Funds, Daily SIP automation, IPO lotteries, Real Estate
     ├── main.js             # Component mounting & entry point bootstrapping
@@ -126,7 +128,7 @@ tradingterminal/
     ├── multiplayer.js      # WebRTC PeerJS multiplayer engine, host/client state sync
     ├── news.js             # Macroeconomic news engine & asset correlation matrix
     ├── options.js          # Black-Scholes pricing model, Option Chains, multi-leg strategies
-    ├── storage.js          # localStorage adapter for simulation persistence
+    ├── storage.js          # localStorage adapter with anchored pre-history restoration & checksums
     ├── studio.js           # CodeMirror IDE logic for the algorithmic studio
     ├── syndicate.js        # Black Market crate system & insider perk logic
     └── ui_events.js        # Global DOM event listeners & user interactions
@@ -159,7 +161,7 @@ We don't just generate random numbers. The engine simulates a professional tradi
 *   **Order Types**: Market, Limit, Stop, and Stop-Limit orders.
 *   **Time-in-Force (TIF)**: DAY, Immediate or Cancel (IOC), Fill or Kill (FOK).
 *   **Modern Action Controls**: Redesigned glowing emerald **BUY** and rose crimson **SELL / SHORT** buttons with high visibility and subtle micro-animations.
-*   **Margin & Risk**: Strict position caps, margin locks, trailing stop-losses (TSL), target auto-squareoff, short selling escrows, and live P&L tracking.
+*   **Margin & Risk**: Strict position caps (`1,000,000` Equity shares, `10,000` Option lots) enforced for both manual orders and Algo Bots, margin locks, trailing stop-losses (TSL), target auto-squareoff, short selling escrows, and live P&L tracking.
 
 ### 🌐 3. Real-Time WebRTC Multiplayer
 *   **Host or Join Markets**: Share 4-digit room codes to host multi-trader sessions.
@@ -174,25 +176,31 @@ We don't just generate random numbers. The engine simulates a professional tradi
 
 ### 🤖 5. Algorithmic Bot Studio
 *   **Embedded IDE**: CodeMirror IDE for building automated trading algorithms.
-*   **JavaScript Sandbox**: Access tick streams, technical indicators, and portfolio API.
+*   **JavaScript Sandbox**: Access tick streams, technical indicators, and portfolio API with validated SL/TP bounds.
+*   **Risk & Market Guards**: Enforces `1,000,000`-share Equity and `10,000`-lot Option position caps, brokerage-aware position sizing, and exchange market-hours checks.
 *   **Backtesting & HFT Models**: Pre-built momentum and mean-reversion strategies with backtest visualizations.
 
-### 🏦 6. Dalal Bank & Credit System
+### 🎨 6. Terminal Customization & Analytics
+*   **22 Built-In Themes**: 17 dark themes (`Carbon`, `Midnight`, `Slate`, `Apex`, `Arctic`, etc.) and 5 light themes (`Daylight`, `Paper`, `Alabaster`, `Mint`, `Sky`) with full chart, grid, and `Mono` contrast adaptation.
+*   **Granular Styling**: Custom accent colors, 10 up/down chart color presets, gradient area-fill toggle, 12 typefaces, and live preview with revert-on-cancel.
+*   **Live Analytics**: Relative performance vs. benchmark index and a dynamic **Portfolio Equity Curve** tracking total account value across days.
+
+### 🏦 7. Dalal Bank & Credit System
 *   **CIBIL Credit Score**: Dynamic credit rating (300–900) based on financial discipline.
 *   **Margin Loans & Foreclosure**: High-leverage loans with daily EMI deductions and early foreclosure options.
 *   **Fixed Deposits**: Park excess capital in FDs with risk-free compounding returns and premature break options.
 *   **Automatic Liquidations**: Margin call default triggers asset liquidation.
 
-### 🏙️ 7. Alternative Investments
+### 🏙️ 8. Alternative Investments
 *   **IPOs**: Bid for lotteries in upcoming initial public offerings with allotment notifications.
 *   **Mutual Funds & Daily SIPs**: Invest in global equity, debt, and index funds with automated Systematic Investment Plans (SIPs).
 *   **Real Estate Portfolio**: Purchase residential and commercial properties globally to collect recurring rental income.
 
-### 🕶️ 8. The Syndicate (Black Market)
+### 🕶️ 9. The Syndicate (Black Market)
 *   **Crates & Loot Boxes**: Unlock Bronze, Silver, or Gold crates for random market perks.
 *   **Insider Buffs**: Activate temporary perks like **Brokerage Holiday**, **Circuit Override**, or **Privileged News Access**.
 
-### 📰 9. Dynamic Macro News Engine
+### 📰 10. Dynamic Macro News Engine
 *   **Correlated Shocks**: Live news ticker firing macroeconomic events that directly trigger market rallies or crashes.
 
 ---
@@ -282,7 +290,7 @@ The test suite imports directly from `js/math-utils.js` — the shared source of
 npm test
 ```
 
-Current coverage: **11 tests** across SMA sliding window, Black-Scholes CDF/PDF, price formatting (INR/USD), and HTML sanitization.
+Current coverage: **17 tests** across SMA sliding window, Black-Scholes CDF/PDF & Greeks, price formatting (INR/USD), HTML sanitization, time parsing, RFC 4180 CSV escaping, and IPO allotment odds.
 
 ---
 
